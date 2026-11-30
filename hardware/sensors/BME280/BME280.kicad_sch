@@ -151,24 +151,6 @@
 					)
 				)
 				(pin passive line
-					(at 5.08 0 180)
-					(length 3.81)
-					(name "SCL"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-					(number "GPIO_21"
-						(effects
-							(font
-								(size 1.27 1.27)
-							)
-						)
-					)
-				)
-				(pin passive line
 					(at 5.08 -2.54 180)
 					(length 3.81)
 					(name "SDA"
@@ -178,7 +160,25 @@
 							)
 						)
 					)
-					(number "GPIO_22"
+					(number "GPIO_47"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 5.08 0 180)
+					(length 3.81)
+					(name "SCL"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "GPIO_48"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -1043,10 +1043,10 @@
 				)
 			)
 		)
-		(pin "GPIO_21"
+		(pin "GPIO_48"
 			(uuid "776d93c7-6fd3-42ce-a6d1-e12c3c258dbf")
 		)
-		(pin "GPIO_22"
+		(pin "GPIO_47"
 			(uuid "3cb659b5-2e44-4679-8b30-102eff712459")
 		)
 		(instances
