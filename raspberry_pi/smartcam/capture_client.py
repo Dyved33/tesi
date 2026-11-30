@@ -4,8 +4,8 @@
 Due modalità, come nel piano:
 
 - ``--oneshot`` (acquisizione selettiva): il Pi è stato appena acceso
-  dall'ESP. Fa una foto, scarica dall'ESP misure del BME280 ed eventi della
-  camera, legge i sensori del Pi, scrive il CSV della foto ed esce. Lo
+  dall'ESP. Fa una foto, scarica dall'ESP le misure del BME280 e le
+  richieste di wake, legge i sensori del Pi, scrive il CSV della foto ed esce. Lo
   spegnimento lo chiede l'unità systemd.
 - senza ``--oneshot`` (monitoraggio continuativo): dentro la fascia oraria
   legge sensori ed ESP ogni ``--sensor-interval`` secondi e fa una foto ogni
@@ -13,8 +13,8 @@ Due modalità, come nel piano:
 
 Per ogni foto ``AAAAMMGGTHHMMSS_mmmZ_camN.jpg`` viene scritto
 ``AAAAMMGGTHHMMSS_mmmZ_camN.csv`` con impostazioni di scatto, hash del file,
-evento della camera che ha acceso il Pi, posizione GPS, ultima misura del
-BME280 e ultima lettura dei sensori del Pi.
+ultima misura del BME280, CSV con tutte le misure ricevute, wake che ha acceso
+il Pi con la misura che l'ha causato, posizione GPS e sensori del Pi.
 Le colonne sono descritte in ``docs/dati-csv.md``.
 
 Si lancia come modulo, dalla cartella raspberry_pi/ (lo fa capture_rpi.sh)::
@@ -61,12 +61,15 @@ SIDECAR_HEADER = [
     "af_mode", "af_range", "af_speed", "af_window", "af_on_capture",
     "shutter_us", "denoise", "sharpness", "contrast",
     # ultima misura del BME280 (dall'ESP32)
-    "bme_esp_boot_id", "bme_seq", "bme_measured_at_utc", "bme_received_at_utc",
-    "bme_status", "bme_temperature_c", "bme_humidity_pct", "bme_pressure_hpa",
-    # ultimo evento della camera dell'ESP che ha acceso il Pi
-    "wake_esp_boot_id", "wake_seq", "wake_measured_at_utc", "wake_changed_pct",
+    "bme_esp_store_id", "bme_seq", "bme_measured_at_utc", "bme_time_source",
+    "bme_received_at_utc", "bme_status", "bme_temperature_c", "bme_humidity_pct", "bme_pressure_hpa",
+    # CSV (in data/bme280/) con tutte le misure arrivate nell'ultimo scambio
+    "bme_file",
+    # wake che ha acceso il Pi e misura che l'ha causato
+    "wake_seq", "wake_measured_at_utc", "wake_reason", "wake_cause_seq",
+    "wake_temperature_c", "wake_humidity_pct", "wake_pressure_hpa",
     # esito dell'ultimo scambio con l'ESP
-    "esp_sync_at_utc", "esp_received", "esp_lost", "esp_error",
+    "esp_sync_at_utc", "esp_received", "esp_remaining", "esp_lost", "esp_error",
     # ultima lettura dei sensori del Pi (stesse colonne di sensors.csv)
     *sensors.SENSORS_HEADER,
     # errori dello scatto o del salvataggio
@@ -265,42 +268,56 @@ def pi_boot_id() -> str:
         return ""
 
 
-def esp_columns(sync_result: dict | None) -> dict:
+def esp_columns(sync_result: dict | None, wake: dict | None) -> dict:
     """Colonne del CSV della foto che riguardano l'ESP: ultima misura del BME280,
-    ultimo evento che ha acceso il Pi ed esito dello scambio."""
+    file con tutte le misure, wake che ha acceso il Pi ed esito dello scambio."""
     cols = {}
     if sync_result is not None:
         info = sync_result.get("info") or {}
         cols.update({
             "esp_sync_at_utc": sync_result.get("at"),
             "esp_received": sync_result.get("received"),
+            "esp_remaining": sync_result.get("remaining"),
             "esp_lost": info.get("lost"),
+            "bme_file": sync_result["file"].name if sync_result.get("file") else None,
             "esp_error": sync_result.get("error"),
         })
-    last = esp_link.latest_measurement()
+    last = esp_link.latest_measurement(sync_result)
     if last:
-        for key in ("esp_boot_id", "seq", "measured_at_utc", "received_at_utc", "status",
+        for key in ("esp_store_id", "seq", "measured_at_utc", "time_source", "received_at_utc", "status",
                     "temperature_c", "humidity_pct", "pressure_hpa"):
             cols[f"bme_{key}"] = last.get(key)
-    wake = esp_link.latest_wake_event()
     if wake:
-        for key in ("esp_boot_id", "seq", "measured_at_utc", "changed_pct"):
+        for key in ("seq", "measured_at_utc", "reason", "cause_seq"):
             cols[f"wake_{key}"] = wake.get(key)
+        cause = sync_result["records"].get(wake["cause_seq"])
+        if cause and cause["kind"] == "M":
+            for key in ("temperature_c", "humidity_pct", "pressure_hpa"):
+                cols[f"wake_{key}"] = cause.get(key)
     return cols
 
 
-def sync_esp(enabled: bool) -> dict | None:
+def uptime_s() -> float:
+    """Secondi dall'avvio di Linux (0 se non si può leggere)."""
+    try:
+        return float(Path("/proc/uptime").read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        return 0.0
+
+
+def sync_esp(enabled: bool, dest: Path | None = None) -> dict | None:
     if not enabled:
         return None
-    result = esp_link.sync()
+    result = esp_link.sync(dest)
     result["at"] = iso(utc_now())
     return result
 
 
-def save_sidecar(photo: dict, esp: dict | None, sensor_row: dict | None, mode: str) -> None:
+def save_sidecar(photo: dict, esp: dict | None, sensor_row: dict | None, mode: str,
+                 wake: dict | None = None) -> None:
     if not photo.get("image_file"):
         return  # niente foto, niente CSV: l'errore è già nel log
-    row = {"mode": mode, "pi_boot_id": pi_boot_id(), **photo, **esp_columns(esp)}
+    row = {"mode": mode, "pi_boot_id": pi_boot_id(), **photo, **esp_columns(esp, wake)}
     if sensor_row:
         row.update(sensor_row)
     path = write_sidecar(config.IMAGE_DIR / photo["image_file"], SIDECAR_HEADER, row)
@@ -314,9 +331,10 @@ def run_oneshot(args: argparse.Namespace) -> int:
     # facciamo meno il soggetto ha tempo di spostarsi.
     photo = take_photo(settings)
     esp = sync_esp(not args.no_esp)
+    wake = esp_link.wake_of_this_boot(esp, uptime_s())
     sensor_row = sensors.read_and_save()
     try:
-        save_sidecar(photo, esp, sensor_row, mode="selective")
+        save_sidecar(photo, esp, sensor_row, mode="selective", wake=wake)
     except OSError as exc:
         logger.error("CSV della foto non salvato: %s", exc)
         return 1
@@ -362,7 +380,9 @@ def run_continuous(args: argparse.Namespace) -> int:
             next_sensors = next_photo = time.monotonic()
             continue
         if now >= next_sensors:
-            last_esp = sync_esp(not args.no_esp)
+            # Uno scambio al minuto: un solo file di misure al giorno.
+            daily = config.BME280_DIR / f"{utc_now().strftime('%Y%m%d')}.csv"
+            last_esp = sync_esp(not args.no_esp, daily)
             last_sensors = sensors.read_and_save()
             next_sensors += args.sensor_interval
         if now >= next_photo:

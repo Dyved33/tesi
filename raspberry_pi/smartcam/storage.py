@@ -123,7 +123,7 @@ def read_tail(path: Path, max_bytes: int = 512 * 1024) -> list[dict]:
     """Legge le ultime righe di un CSV (circa gli ultimi ``max_bytes``).
 
     Serve a ``esp_link`` per controllare i doppioni e per prendere l'ultima
-    misura, senza rileggere ogni volta un file che cresce per mesi.
+    misura, senza rileggere ogni volta file che possono essere grandi.
     """
     header = _read_header(path)
     if header is None:

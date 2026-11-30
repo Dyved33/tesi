@@ -3,34 +3,35 @@
  *
  * Cosa fa:
  * - misura il BME280 ogni minuto, anche quando il Pi è spento;
- * - guarda la scena con la camera OV3660 della scheda e, se vede un
- *   movimento, accende il Pi con un impulso su WAKE;
- * - tiene misure ed eventi in un buffer finché il Pi non conferma di averli
- *   salvati (protocollo UART in docs/protocollo-uart.md);
+ * - salva ogni misura in CSV nella flash interna e, se c'è, anche sulla microSD;
+ * - passa ogni misura al decider, che decide se accendere il Pi con un
+ *   impulso su WAKE, e registra ogni richiesta di wake;
+ * - quando il Pi è acceso gli manda i record, e li cancella solo dopo la sua
+ *   conferma (protocollo UART in docs/protocollo-uart.md);
  * - accetta comandi dal monitor USB a 115200 baud ('h' per l'elenco).
  *
- * Cosa non fa ancora: forecaster e decider. Per ora ogni movimento sveglia
- * il Pi (con una pausa minima tra due wake).
+ * Cosa non fa ancora: il decider è un segnaposto che risponde sempre no (il
+ * machine learning andrà lì, sezione 4). Per ora il Pi si sveglia solo con il
+ * comando 'w'. La camera OV3660 della scheda non è usata: le foto le fa il Pi.
  *
  * Si apre e si carica con Arduino IDE, impostazioni in docs/setup-risveglio.md
- * (scheda "ESP32S3 Dev Module", PSRAM "OPI PSRAM", libreria SparkFun BME280).
+ * (scheda "ESP32S3 Dev Module", flash da 16 MB, libreria SparkFun BME280).
+ * Le partizioni sono in partitions.csv, nella cartella dello sketch.
  *
  * Il file è diviso in sezioni:
  *   1. configurazione         5. collegamento con il Pi
- *   2. buffer                 6. diagnostica (solo con DIAGNOSTICA = 1)
+ *   2. memoria                6. diagnostica (solo con DIAGNOSTICA = 1)
  *   3. BME280                 7. comandi dal monitor USB
- *   4. camera e movimento     8. setup() e loop()
+ *   4. decider                8. setup() e loop()
  *
  * Provenienza:
  * - BME280: inizializzazione e forced mode dagli esempi Example2_I2CAddress e
  *   Example6_LowPower della libreria SparkFun BME280 (MIT); tempi di
  *   conversione, registro 0xD0 e limiti di misura dal datasheet Bosch
  *   BST-BME280-DS002.
- * - Camera: configurazione di camera_config_t e pin del modello ESP32S3_EYE
- *   dall'esempio CameraWebServer di Arduino-ESP32 (Apache-2.0).
- * - Rilevamento del movimento (differenza a blocchi con sfondo che si
- *   aggiorna lentamente), buffer, protocollo e macchina a stati del wake:
- *   scritti da noi. Il checksum delle righe UART è quello delle frasi NMEA.
+ * - Memoria: librerie LittleFS, SD_MMC e Preferences di Arduino-ESP32.
+ * - Formato dei record, protocollo e macchina a stati del wake: scritti da
+ *   noi. Il checksum è il CRC-16/CCITT (polinomio 0x1021, valore iniziale 0xFFFF).
  */
 
 // Con 1 si aggiungono i comandi di prova per il cablaggio (sezione 6).
@@ -39,10 +40,15 @@
 #define DIAGNOSTICA 0
 #endif
 
+#include <LittleFS.h>
+#include <Preferences.h>
+#include <SD_MMC.h>
 #include <SparkFunBME280.h>
 #include <Wire.h>
-#include <esp_camera.h>
 #include <esp_random.h>
+#include <esp_timer.h>
+
+#include <algorithm>
 
 // ===========================================================================
 // 1. CONFIGURAZIONE
@@ -58,71 +64,44 @@ constexpr int PIN_UART_RX = 41;  // ESP RX <- Pi GPIO14 (TXD)
 constexpr int PIN_I2C_SDA = 47;  // BME280 SDA
 constexpr int PIN_I2C_SCL = 21;  // BME280 SCL (il GPIO48 su queste schede pilota il LED RGB)
 
-// --- Camera OV3660 sul connettore della scheda (pin del modello ESP32S3_EYE) ---
-// La camera usa la seconda periferica I2C (porta 1) per la configurazione,
-// il BME280 la prima (Wire, porta 0): i due bus non si disturbano.
-constexpr int CAM_PIN_PWDN = -1;
-constexpr int CAM_PIN_RESET = -1;
-constexpr int CAM_PIN_XCLK = 15;
-constexpr int CAM_PIN_SIOD = 4;
-constexpr int CAM_PIN_SIOC = 5;
-constexpr int CAM_PIN_D0 = 11;  // Y2
-constexpr int CAM_PIN_D1 = 9;   // Y3
-constexpr int CAM_PIN_D2 = 8;   // Y4
-constexpr int CAM_PIN_D3 = 10;  // Y5
-constexpr int CAM_PIN_D4 = 12;  // Y6
-constexpr int CAM_PIN_D5 = 18;  // Y7
-constexpr int CAM_PIN_D6 = 17;  // Y8
-constexpr int CAM_PIN_D7 = 16;  // Y9
-constexpr int CAM_PIN_VSYNC = 6;
-constexpr int CAM_PIN_HREF = 7;
-constexpr int CAM_PIN_PCLK = 13;
+// --- microSD sullo slot della scheda, bus a 1 bit (pin da verificare al banco) ---
+constexpr int PIN_SD_CLK = 39;
+constexpr int PIN_SD_CMD = 38;
+constexpr int PIN_SD_D0 = 40;
 
 // --- BME280 ---
 // 0x76 con SDO a massa, 0x77 con SDO a 3,3 V: il firmware prova entrambi.
 constexpr uint8_t BME_INDIRIZZI[] = {0x76, 0x77};
 constexpr uint32_t I2C_FREQUENZA_HZ = 100000;  // abbassare a 50000 con cavi lunghi
 
-// --- Rilevamento del movimento ---
-// L'immagine in scala di grigi 160x120 viene divisa in blocchi 10x10 (16x12
-// = 192 blocchi). Un blocco è "cambiato" se la sua luminosità media si
-// discosta dallo sfondo di più di SOGLIA_BLOCCO livelli (su 255). C'è un
-// evento se i blocchi cambiati sono almeno SOGLIA_MIN_PERCENTO. Oltre
-// SOGLIA_MAX_PERCENTO consideriamo che sia cambiata la luce (nuvola,
-// esposizione) e non un insetto. Tutti i valori sono da tarare in campo
-// con il comando 'c' della diagnostica.
-constexpr int BLOCCO_PX = 10;
-constexpr int SOGLIA_BLOCCO = 20;
-constexpr float SOGLIA_MIN_PERCENTO = 3.0f;
-constexpr float SOGLIA_MAX_PERCENTO = 60.0f;
-constexpr float SFONDO_ALFA = 0.10f;  // quanto in fretta lo sfondo segue la scena (0..1)
-constexpr int FRAME_DA_SCARTARE = 10; // all'avvio esposizione e bilanciamento si assestano
-
 // --- Tempi (millisecondi) ---
 constexpr uint32_t BME_PERIODO_MS = 60000;        // una misura al minuto
 constexpr uint32_t BME_RIPROVA_MS = 10000;        // nuovo tentativo se il sensore non risponde
-constexpr uint32_t CAMERA_PERIODO_MS = 500;       // un fotogramma ogni mezzo secondo
-constexpr uint32_t CAMERA_RIPROVA_MS = 30000;     // nuovo tentativo se la camera non parte
-constexpr uint32_t EVENTO_PAUSA_MS = 10000;       // un movimento continuo conta come un solo evento
+constexpr uint32_t SD_RIPROVA_MS = 600000;        // nuovo tentativo se la microSD manca
 constexpr uint32_t WAKE_IMPULSO_MS = 200;         // durata della "pressione" su J2
 constexpr uint32_t WAKE_ATTESA_ALIVE_MS = 15000;  // dopo il wake, attesa massima di ALIVE
 constexpr uint32_t WAKE_PAUSA_MIN_MS = 30000;     // tempo minimo tra due wake
 
-// --- UART e buffer ---
+// --- UART ---
 constexpr uint32_t UART_BAUD = 115200;
 constexpr size_t UART_RIGA_MAX = 64;
-// 2880 posti = 48 ore di misure a una al minuto (più gli eventi). Ogni
-// record occupa 24 byte, circa 68 KB di RAM. A buffer pieno si sovrascrive
-// il record più vecchio e lo si conta come perso.
-constexpr size_t BUFFER_CAPACITA = 2880;
+constexpr uint32_t PAGINA_MAX = 500;  // record al massimo per ogni GET
+
+// --- Memoria ---
+// I record stanno in file ("segmenti") da SEGMENTO_RECORD righe. Una riga è di
+// circa 60-75 byte: i 12,9 MB della flash bastano per alcuni mesi di misure.
+constexpr uint32_t SEGMENTO_RECORD = 256;
+constexpr size_t SEGMENTI_MAX = 2048;
+constexpr size_t FLASH_RISERVA = 128 * 1024;  // sotto questo spazio libero si elimina il più vecchio
+constexpr size_t RIGA_MAX = 128;
 
 // ===========================================================================
 // Tipi (stanno tutti qui in alto perché Arduino IDE genera i prototipi delle
 // funzioni prima della prima funzione, e lì i tipi devono essere già noti)
 // ===========================================================================
 
-// Esito di una misura del BME280. Il numero viene mandato al Pi così com'è:
-// se si aggiunge un valore va aggiunto anche in raspberry_pi/smartcam/esp_link.py.
+// I numeri dei tre enum qui sotto vengono mandati al Pi così come sono: se si
+// aggiunge un valore va aggiunto anche in raspberry_pi/smartcam/esp_link.py.
 enum EsitoMisura : uint8_t {
   MISURA_OK = 0,
   MISURA_SENSORE_ASSENTE = 1,  // il sensore non ha risposto all'inizializzazione
@@ -131,52 +110,372 @@ enum EsitoMisura : uint8_t {
   MISURA_SENZA_UMIDITA = 4,    // il chip è un BMP280: niente umidità
 };
 
-// Un elemento del buffer: una misura del BME280 ('M') o un evento della camera ('E').
-struct Record {
-  uint32_t seq;        // numero progressivo, riparte da 1 a ogni avvio dell'ESP
-  uint32_t istanteMs;  // millis() quando è successo
-  char tipo;           // 'M' oppure 'E'
-  uint8_t esito;       // M: EsitoMisura; E: 1 se l'evento ha acceso il Pi
-  float v1, v2, v3;    // M: temperatura °C, umidità %, pressione hPa
-                       // E: % di blocchi cambiati, differenza media, non usato
+enum MotivoWake : uint8_t { WAKE_DECIDER = 0, WAKE_MANUALE = 1 };
+
+enum EsitoWake : uint8_t {
+  WAKE_RIUSCITO = 0,
+  WAKE_FALLITO = 1,       // impulso mandato, ma ALIVE non è salito
+  WAKE_PI_ACCESO = 2,     // impulso non mandato: il Pi era già acceso
+  WAKE_RAVVICINATO = 3,   // impulso non mandato: wake in corso o troppo recente
+};
+
+struct Misura {
+  uint32_t seq;
+  EsitoMisura esito;
+  float t, h, p;  // °C, %, hPa; NAN se non disponibile
+};
+
+// Un file di record: contiene i seq da primo a ultimo.
+struct Segmento {
+  uint32_t primo, ultimo;
+};
+
+// Una riga letta dalla memoria.
+struct Riga {
+  char tipo;             // 'M' misura, 'W' richiesta di wake
+  uint32_t seq, boot, epoch;
+  uint64_t ms;           // millisecondi dall'avvio dell'ESP
+  const char *campi;     // il resto della riga, dipende dal tipo
 };
 
 enum class StatoWake { RIPOSO, IMPULSO, ATTESA_ALIVE };
 
 // ===========================================================================
-// 2. BUFFER
-// Misure ed eventi restano qui finché il Pi non li scarica con GET e ne
-// conferma la ricezione con ACK. Un record si cancella solo quando è già
-// salvato sul Pi.
+// 2. MEMORIA
+// Ogni record è una riga CSV con il suo CRC:
+//
+//   M,<seq>,<boot>,<ms>,<epoch>,<esito>,<temp>,<umid>,<press>*CRC
+//   W,<seq>,<boot>,<ms>,<epoch>,<motivo>,<esito>,<seq_misura>*CRC
+//
+// La riga viene scritta nella flash (LittleFS, resiste ai riavvii) e, se c'è la
+// microSD, anche lì. La SD fa da copia e da estensione: se la flash si riempie
+// il segmento più vecchio si toglie dalla flash e si legge dalla SD. Dopo
+// l'ACK del Pi i record si cancellano da tutte e due.
+//
+// Il contatore seq non riparte al riavvio: l'ultimo confermato sta in NVS.
+// "archivio" è un numero casuale scelto una volta sola, quando nasce la
+// memoria: la coppia (archivio, seq) identifica un record per sempre.
 // ===========================================================================
 
-static Record buffer[BUFFER_CAPACITA];
-static size_t bufTesta = 0;   // indice del record più vecchio
-static size_t bufQuanti = 0;
+static Preferences nvs;
+static bool flashPronta = false, sdPronta = false;
+static uint32_t sdUltimoTentativoMs = 0;
+static Segmento segmenti[SEGMENTI_MAX];
+static size_t numSegmenti = 0;
+static bool segmentoAperto = false;  // false: il prossimo record apre un file nuovo
+static uint32_t archivioId = 0;
+static uint32_t bootId = 0;
 static uint32_t prossimoSeq = 1;
+static uint32_t ultimoConfermato = 0;
 static uint32_t recordPersi = 0;
+static uint32_t epochAllAvvio = 0;  // ora UNIX ricevuta dal Pi riportata all'avvio dell'ESP
 
-const Record &bufferAggiungi(char tipo, uint8_t esito, float v1, float v2, float v3) {
-  if (bufQuanti == BUFFER_CAPACITA) {
-    bufTesta = (bufTesta + 1) % BUFFER_CAPACITA;
-    bufQuanti--;
+// Come millis(), ma a 64 bit: non torna a zero dopo 49 giorni.
+uint64_t oraMs() { return esp_timer_get_time() / 1000; }
+
+// Ora UNIX di un istante di questo avvio (0 se il Pi non ha ancora mandato l'ora).
+uint32_t epochDi(uint64_t ms) { return epochAllAvvio ? epochAllAvvio + (uint32_t)(ms / 1000) : 0; }
+
+uint16_t crc16(const char *testo) {
+  uint16_t crc = 0xFFFF;
+  for (; *testo; testo++) {
+    crc ^= (uint16_t)((uint8_t)*testo) << 8;
+    for (int i = 0; i < 8; i++) crc = crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1;
+  }
+  return crc;
+}
+
+// Un float con due decimali, oppure campo vuoto se è NaN.
+void formatta(char *dest, size_t n, float v) {
+  if (isnan(v)) dest[0] = '\0';
+  else snprintf(dest, n, "%.2f", v);
+}
+
+void percorsoFlash(char *dest, size_t n, uint32_t primo) {
+  snprintf(dest, n, "/bme/%010lu.csv", (unsigned long)primo);
+}
+
+// Su SD la cartella porta l'ID dell'archivio: una SD usata su un'altra
+// scheda non si mescola con i dati di questa.
+void cartellaSd(char *dest, size_t n) { snprintf(dest, n, "/bme_%08lX", (unsigned long)archivioId); }
+
+void percorsoSd(char *dest, size_t n, uint32_t primo) {
+  snprintf(dest, n, "/bme_%08lX/%010lu.csv", (unsigned long)archivioId, (unsigned long)primo);
+}
+
+bool accoda(fs::FS &fs, const char *percorso, const char *riga) {
+  File f = fs.open(percorso, FILE_APPEND);
+  if (!f) return false;
+  const size_t n = strlen(riga);
+  const bool ok = f.write((const uint8_t *)riga, n) == n;
+  f.close();  // con la chiusura la riga è su disco
+  return ok;
+}
+
+// Legge una riga (senza '\n'). Le righe più lunghe del buffer vengono troncate:
+// il CRC non torna e la riga viene scartata.
+bool leggiRiga(File &f, char *dest, size_t n) {
+  size_t i = 0;
+  int c = -1;
+  while ((c = f.read()) >= 0 && c != '\n') {
+    if (i < n - 1) dest[i++] = (char)c;
+  }
+  dest[i] = '\0';
+  return i > 0 || c == '\n';
+}
+
+// Controlla il CRC e divide la riga. Modifica testo (toglie "*CRC").
+bool analizzaRiga(char *testo, Riga &r) {
+  char *asterisco = strrchr(testo, '*');
+  if (!asterisco) return false;
+  *asterisco = '\0';
+  if (strtoul(asterisco + 1, nullptr, 16) != crc16(testo)) return false;
+  if ((testo[0] != 'M' && testo[0] != 'W') || testo[1] != ',') return false;
+  r.tipo = testo[0];
+  char *c = testo + 2;
+  r.seq = strtoul(c, &c, 10);
+  if (*c++ != ',') return false;
+  r.boot = strtoul(c, &c, 16);
+  if (*c++ != ',') return false;
+  r.ms = strtoull(c, &c, 10);
+  if (*c++ != ',') return false;
+  r.epoch = strtoul(c, &c, 10);
+  if (*c++ != ',') return false;
+  r.campi = c;
+  return true;
+}
+
+void elencaSegmenti(fs::FS &fs, const char *cartella) {
+  File dir = fs.open(cartella);
+  if (!dir || !dir.isDirectory()) return;
+  for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+    const char *nome = strrchr(f.name(), '/');
+    const uint32_t primo = strtoul(nome ? nome + 1 : f.name(), nullptr, 10);
+    if (primo > 0 && numSegmenti < SEGMENTI_MAX) segmenti[numSegmenti++] = {primo, primo};
+  }
+}
+
+uint32_t ultimoSeqNelFile(fs::FS &fs, const char *percorso) {
+  uint32_t massimo = 0;
+  if (!fs.exists(percorso)) return 0;
+  File f = fs.open(percorso, FILE_READ);
+  char testo[RIGA_MAX];
+  Riga r;
+  while (f && leggiRiga(f, testo, sizeof(testo))) {
+    if (analizzaRiga(testo, r) && r.seq > massimo) massimo = r.seq;
+  }
+  return massimo;
+}
+
+void eliminaFile(uint32_t primo, bool ancheSd) {
+  char p[48];
+  percorsoFlash(p, sizeof(p), primo);
+  if (flashPronta && LittleFS.exists(p)) LittleFS.remove(p);
+  percorsoSd(p, sizeof(p), primo);
+  if (ancheSd && sdPronta && SD_MMC.exists(p)) SD_MMC.remove(p);
+}
+
+void togliPrimoSegmento() {
+  numSegmenti--;
+  memmove(segmenti, segmenti + 1, numSegmenti * sizeof(Segmento));
+  if (numSegmenti == 0) segmentoAperto = false;
+}
+
+// Con ancheSd = false i file sulla SD restano: potrebbero essere record che il
+// Pi non ha mai ricevuto perché la SD in quel momento era fuori.
+void eliminaConfermati(bool ancheSd) {
+  while (numSegmenti > 0 && segmenti[0].ultimo <= ultimoConfermato) {
+    eliminaFile(segmenti[0].primo, ancheSd);
+    togliPrimoSegmento();
+  }
+}
+
+// Ricostruisce l'elenco dei segmenti da flash e SD. Serve all'avvio e quando
+// compare una SD.
+void indicizza() {
+  char p[48];
+  numSegmenti = 0;
+  segmentoAperto = false;  // mai continuare un file di prima: potrebbe finire a metà riga
+  if (flashPronta) elencaSegmenti(LittleFS, "/bme");
+  if (sdPronta) {
+    cartellaSd(p, sizeof(p));
+    elencaSegmenti(SD_MMC, p);
+  }
+  std::sort(segmenti, segmenti + numSegmenti,
+            [](const Segmento &a, const Segmento &b) { return a.primo < b.primo; });
+  numSegmenti = std::unique(segmenti, segmenti + numSegmenti,
+                            [](const Segmento &a, const Segmento &b) { return a.primo == b.primo; }) -
+                segmenti;
+  for (size_t i = 0; i + 1 < numSegmenti; i++) segmenti[i].ultimo = segmenti[i + 1].primo - 1;
+  if (numSegmenti > 0) {
+    Segmento &s = segmenti[numSegmenti - 1];
+    percorsoFlash(p, sizeof(p), s.primo);
+    if (flashPronta) s.ultimo = std::max(s.ultimo, ultimoSeqNelFile(LittleFS, p));
+    percorsoSd(p, sizeof(p), s.primo);
+    if (sdPronta) s.ultimo = std::max(s.ultimo, ultimoSeqNelFile(SD_MMC, p));
+    prossimoSeq = std::max(prossimoSeq, s.ultimo + 1);
+  }
+  prossimoSeq = std::max(prossimoSeq, ultimoConfermato + 1);
+  eliminaConfermati(false);
+}
+
+bool sdMonta() {
+  char p[48];
+  sdUltimoTentativoMs = millis();
+  SD_MMC.setPins(PIN_SD_CLK, PIN_SD_CMD, PIN_SD_D0);
+  // 1 bit; non formattiamo mai la SD da soli.
+  sdPronta = SD_MMC.begin("/sdcard", true, false);
+  if (sdPronta && SD_MMC.cardType() == CARD_NONE) {
+    SD_MMC.end();
+    sdPronta = false;
+  }
+  if (sdPronta) {
+    cartellaSd(p, sizeof(p));
+    if (!SD_MMC.exists(p)) SD_MMC.mkdir(p);
+  }
+  return sdPronta;
+}
+
+void nuovoArchivio() {
+  do archivioId = esp_random(); while (archivioId == 0);
+  ultimoConfermato = 0;
+  nvs.putUInt("archivio", archivioId);
+  nvs.putUInt("confermato", 0);
+}
+
+void memoriaInizializza() {
+  nvs.begin("smartcam", false);
+  archivioId = nvs.getUInt("archivio", 0);
+  ultimoConfermato = nvs.getUInt("confermato", 0);
+  if (archivioId == 0) nuovoArchivio();
+
+  flashPronta = LittleFS.begin(false);
+  // Formattiamo da soli solo la prima volta: dopo, una flash che non si monta
+  // potrebbe contenere misure non ancora mandate al Pi.
+  if (!flashPronta && !nvs.getBool("formattata", false)) flashPronta = LittleFS.begin(true);
+  if (flashPronta) {
+    nvs.putBool("formattata", true);
+    if (!LittleFS.exists("/bme")) LittleFS.mkdir("/bme");
+  }
+  sdMonta();
+  indicizza();
+  Serial.printf("Memoria: flash %s, microSD %s, archivio %08lX, prossimo record %lu\n",
+                flashPronta ? "ok" : "NON DISPONIBILE", sdPronta ? "ok" : "assente",
+                (unsigned long)archivioId, (unsigned long)prossimoSeq);
+}
+
+void memoriaAggiorna() {
+  if (!sdPronta && millis() - sdUltimoTentativoMs >= SD_RIPROVA_MS && sdMonta()) {
+    Serial.println("microSD trovata");
+    indicizza();
+  }
+}
+
+// Apre la copia più completa di un segmento: se una scrittura è fallita su una
+// delle due memorie, l'altra ha più righe.
+File apriSegmento(uint32_t primo) {
+  char p[48];
+  File f, g;
+  percorsoFlash(p, sizeof(p), primo);
+  if (flashPronta && LittleFS.exists(p)) f = LittleFS.open(p, FILE_READ);
+  percorsoSd(p, sizeof(p), primo);
+  if (sdPronta && SD_MMC.exists(p)) g = SD_MMC.open(p, FILE_READ);
+  if (!f || (g && g.size() > f.size())) return g;
+  return f;
+}
+
+// Toglie dalla flash i segmenti più vecchi finché non c'è spazio. Quelli che
+// hanno una copia intera su SD restano leggibili da lì, gli altri sono persi.
+void liberaFlash() {
+  char pf[48], ps[48];
+  for (size_t i = 0;
+       i < numSegmenti && LittleFS.totalBytes() - LittleFS.usedBytes() < FLASH_RISERVA;) {
+    percorsoFlash(pf, sizeof(pf), segmenti[i].primo);
+    if (!LittleFS.exists(pf)) {
+      i++;
+      continue;
+    }
+    percorsoSd(ps, sizeof(ps), segmenti[i].primo);
+    bool copia = false;
+    if (sdPronta && SD_MMC.exists(ps)) {
+      File a = LittleFS.open(pf, FILE_READ), b = SD_MMC.open(ps, FILE_READ);
+      copia = a && b && b.size() >= a.size();
+    }
+    LittleFS.remove(pf);
+    if (copia) {
+      i++;
+    } else {
+      recordPersi += segmenti[i].ultimo - std::max(segmenti[i].primo, ultimoConfermato + 1) + 1;
+      eliminaFile(segmenti[i].primo, true);
+      numSegmenti--;
+      memmove(segmenti + i, segmenti + i + 1, (numSegmenti - i) * sizeof(Segmento));
+    }
+  }
+}
+
+void preparaSegmento() {
+  if (segmentoAperto) {
+    const Segmento &s = segmenti[numSegmenti - 1];
+    if (prossimoSeq - s.primo < SEGMENTO_RECORD) return;
+  }
+  // usedBytes() è lenta: lo spazio si controlla solo quando si apre un file.
+  if (flashPronta) liberaFlash();
+  if (numSegmenti == SEGMENTI_MAX) {
+    recordPersi += segmenti[0].ultimo - segmenti[0].primo + 1;
+    eliminaFile(segmenti[0].primo, true);
+    togliPrimoSegmento();
+  }
+  segmenti[numSegmenti++] = {prossimoSeq, prossimoSeq};
+  segmentoAperto = true;
+}
+
+// Salva un record e restituisce il suo seq. ms è l'istante in cui è successo.
+uint32_t memoriaSalva(char tipo, uint64_t ms, const char *campi) {
+  char testo[RIGA_MAX], p[48];
+  preparaSegmento();
+  const uint32_t seq = prossimoSeq++;
+  Segmento &s = segmenti[numSegmenti - 1];
+  s.ultimo = seq;
+  const int n = snprintf(testo, sizeof(testo) - 8, "%c,%lu,%08lX,%llu,%lu,%s", tipo,
+                         (unsigned long)seq, (unsigned long)bootId, (unsigned long long)ms,
+                         (unsigned long)epochDi(ms), campi);
+  snprintf(testo + n, sizeof(testo) - n, "*%04X\n", crc16(testo));
+
+  bool salvato = false;
+  percorsoFlash(p, sizeof(p), s.primo);
+  if (flashPronta) {
+    salvato = accoda(LittleFS, p, testo);
+    if (!salvato) Serial.println("Scrittura sulla flash fallita");
+  }
+  percorsoSd(p, sizeof(p), s.primo);
+  if (sdPronta) {
+    if (accoda(SD_MMC, p, testo)) {
+      salvato = true;
+    } else {
+      Serial.println("Scrittura sulla microSD fallita: la considero assente");
+      SD_MMC.end();
+      sdPronta = false;
+      sdUltimoTentativoMs = millis();
+    }
+  }
+  if (!salvato) {
     recordPersi++;
+    Serial.printf("Record %lu perso: nessuna memoria disponibile\n", (unsigned long)seq);
   }
-  Record &r = buffer[(bufTesta + bufQuanti) % BUFFER_CAPACITA];
-  r = {prossimoSeq++, millis(), tipo, esito, v1, v2, v3};
-  bufQuanti++;
-  return r;
+  return seq;
 }
 
-const Record &bufferRecord(size_t i) { return buffer[(bufTesta + i) % BUFFER_CAPACITA]; }
-
-// Toglie tutti i record con seq <= ultimoSeq (sono in ordine di seq).
-void bufferConferma(uint32_t ultimoSeq) {
-  while (bufQuanti > 0 && buffer[bufTesta].seq <= ultimoSeq) {
-    bufTesta = (bufTesta + 1) % BUFFER_CAPACITA;
-    bufQuanti--;
-  }
+// Il Pi ha salvato tutti i record fino a seq: si cancellano da flash e SD. Il
+// valore va in NVS prima di cancellare, così un'interruzione a metà non fa danni.
+void memoriaConferma(uint32_t seq) {
+  if (seq <= ultimoConfermato || seq >= prossimoSeq) return;
+  ultimoConfermato = seq;
+  nvs.putUInt("confermato", ultimoConfermato);
+  eliminaConfermati(true);
 }
+
+// Record non confermati (è una stima per eccesso: conta anche quelli persi).
+uint32_t daInviare() { return prossimoSeq - 1 - ultimoConfermato; }
 
 // ===========================================================================
 // 3. BME280
@@ -261,16 +560,26 @@ EsitoMisura bmeMisura(float &t, float &h, float &p) {
   return bmeChipId == 0x60 ? MISURA_OK : MISURA_SENZA_UMIDITA;
 }
 
-// Misura e mette il risultato nel buffer. Anche una misura fallita viene
+bool deciderValuta(const Misura &m);                          // sezione 4
+bool linkRichiediWake(MotivoWake motivo, uint32_t seqMisura);  // sezione 5
+
+// Misura, salva e interroga il decider. Anche una misura fallita viene
 // salvata con il suo esito: così sul Pi si vede quando il sensore non andava.
 void bmeMisuraESalva() {
-  float t, h, p;
-  const EsitoMisura esito = bmeMisura(t, h, p);
-  const Record &r = bufferAggiungi('M', esito, t, h, p);
+  Misura m;
+  char t[12], h[12], p[12], campi[48];
+  const uint64_t istante = oraMs();
+  m.esito = bmeMisura(m.t, m.h, m.p);
+  formatta(t, sizeof(t), m.t);
+  formatta(h, sizeof(h), m.h);
+  formatta(p, sizeof(p), m.p);
+  snprintf(campi, sizeof(campi), "%u,%s,%s,%s", m.esito, t, h, p);
+  m.seq = memoriaSalva('M', istante, campi);
   Serial.printf("Misura %lu: esito %u, %.2f C, %.2f %%, %.2f hPa\n",
-                static_cast<unsigned long>(r.seq), esito, t, h, p);
+                static_cast<unsigned long>(m.seq), m.esito, m.t, m.h, m.p);
   bmeUltimaMisuraMs = millis();
   bmePrimaMisuraFatta = true;
+  if (deciderValuta(m)) linkRichiediWake(WAKE_DECIDER, m.seq);
 }
 
 void bmeAggiorna() {
@@ -292,140 +601,16 @@ void scansionaI2c() {
 }
 
 // ===========================================================================
-// 4. CAMERA E MOVIMENTO
+// 4. DECIDER
+// Riceve ogni misura del BME280, appena salvata, e dice se svegliare il Pi.
+// È un segnaposto: il machine learning (forecaster e decider) andrà qui dentro
+// e il resto del firmware non dovrà cambiare. L'ora, se serve ai gradi-giorno,
+// è epochDi(oraMs()).
 // ===========================================================================
 
-constexpr int IMG_W = 160, IMG_H = 120;  // FRAMESIZE_QQVGA
-constexpr int BLOCCHI_X = IMG_W / BLOCCO_PX, BLOCCHI_Y = IMG_H / BLOCCO_PX;
-constexpr int BLOCCHI = BLOCCHI_X * BLOCCHI_Y;
-
-static bool cameraPronta = false;
-static uint32_t cameraUltimoTentativoMs = 0;
-static uint32_t cameraUltimoFrameMs = 0;
-static int frameVisti = 0;
-static float sfondo[BLOCCHI];
-static uint32_t ultimoEventoMs = 0;
-static bool eventoMaiVisto = true;
-static float ultimaPercentuale = 0, ultimaDifferenza = 0;  // per 's' e per la diagnostica
-
-bool cameraInizializza() {
-  cameraUltimoTentativoMs = millis();
-  camera_config_t cfg = {};
-  cfg.pin_pwdn = CAM_PIN_PWDN;
-  cfg.pin_reset = CAM_PIN_RESET;
-  cfg.pin_xclk = CAM_PIN_XCLK;
-  cfg.pin_sccb_sda = CAM_PIN_SIOD;
-  cfg.pin_sccb_scl = CAM_PIN_SIOC;
-  cfg.sccb_i2c_port = 1;  // la porta 0 è di Wire (BME280)
-  cfg.pin_d0 = CAM_PIN_D0;
-  cfg.pin_d1 = CAM_PIN_D1;
-  cfg.pin_d2 = CAM_PIN_D2;
-  cfg.pin_d3 = CAM_PIN_D3;
-  cfg.pin_d4 = CAM_PIN_D4;
-  cfg.pin_d5 = CAM_PIN_D5;
-  cfg.pin_d6 = CAM_PIN_D6;
-  cfg.pin_d7 = CAM_PIN_D7;
-  cfg.pin_vsync = CAM_PIN_VSYNC;
-  cfg.pin_href = CAM_PIN_HREF;
-  cfg.pin_pclk = CAM_PIN_PCLK;
-  cfg.xclk_freq_hz = 20000000;
-  cfg.ledc_timer = LEDC_TIMER_0;
-  cfg.ledc_channel = LEDC_CHANNEL_0;
-  // Scala di grigi a bassa risoluzione: per il movimento basta, ed è veloce
-  // da elaborare. La foto vera la fa il Pi.
-  cfg.pixel_format = PIXFORMAT_GRAYSCALE;
-  cfg.frame_size = FRAMESIZE_QQVGA;
-  cfg.fb_count = 2;
-  cfg.fb_location = CAMERA_FB_IN_PSRAM;
-  cfg.grab_mode = CAMERA_GRAB_LATEST;  // vogliamo sempre il fotogramma più recente
-
-  const esp_err_t err = esp_camera_init(&cfg);
-  cameraPronta = err == ESP_OK;
-  frameVisti = 0;
-  if (cameraPronta) {
-    Serial.println("Camera pronta");
-  } else {
-    Serial.printf("Camera non inizializzata (errore 0x%x), riprovo tra 30 s\n", err);
-  }
-  return cameraPronta;
-}
-
-// Media della luminosità di ogni blocco 10x10.
-void calcolaBlocchi(const uint8_t *px, float *blocchi) {
-  for (int by = 0; by < BLOCCHI_Y; by++) {
-    for (int bx = 0; bx < BLOCCHI_X; bx++) {
-      uint32_t somma = 0;
-      for (int y = by * BLOCCO_PX; y < (by + 1) * BLOCCO_PX; y++) {
-        const uint8_t *riga = px + y * IMG_W + bx * BLOCCO_PX;
-        for (int x = 0; x < BLOCCO_PX; x++) somma += riga[x];
-      }
-      blocchi[by * BLOCCHI_X + bx] = somma / float(BLOCCO_PX * BLOCCO_PX);
-    }
-  }
-}
-
-// Confronta il fotogramma con lo sfondo e aggiorna lo sfondo.
-// Restituisce la percentuale di blocchi cambiati, o -1 se non c'è un fotogramma valido.
-float cameraConfronta() {
-  camera_fb_t *fb = esp_camera_fb_get();
-  if (!fb) return -1;
-  if (fb->width != IMG_W || fb->height != IMG_H || fb->format != PIXFORMAT_GRAYSCALE) {
-    esp_camera_fb_return(fb);
-    return -1;
-  }
-  float blocchi[BLOCCHI];
-  calcolaBlocchi(fb->buf, blocchi);
-  esp_camera_fb_return(fb);
-
-  frameVisti++;
-  if (frameVisti <= FRAME_DA_SCARTARE) {
-    // Durante l'assestamento lo sfondo è semplicemente l'ultimo fotogramma.
-    memcpy(sfondo, blocchi, sizeof(sfondo));
-    return 0;
-  }
-
-  int cambiati = 0;
-  float sommaDiff = 0;
-  for (int i = 0; i < BLOCCHI; i++) {
-    const float diff = fabsf(blocchi[i] - sfondo[i]);
-    sommaDiff += diff;
-    if (diff > SOGLIA_BLOCCO) cambiati++;
-    // Lo sfondo segue lentamente la scena: assorbe i cambi di luce graduali
-    // ma non un insetto che passa in pochi fotogrammi.
-    sfondo[i] += SFONDO_ALFA * (blocchi[i] - sfondo[i]);
-  }
-  ultimaDifferenza = sommaDiff / BLOCCHI;
-  ultimaPercentuale = 100.0f * cambiati / BLOCCHI;
-
-  if (ultimaPercentuale > SOGLIA_MAX_PERCENTO) {
-    // Cambio di luce improvviso: ripartiamo da questo fotogramma.
-    memcpy(sfondo, blocchi, sizeof(sfondo));
-  }
-  return ultimaPercentuale;
-}
-
-bool linkRichiediWake();  // sezione 5
-
-void cameraAggiorna() {
-  const uint32_t adesso = millis();
-  if (!cameraPronta) {
-    if (adesso - cameraUltimoTentativoMs >= CAMERA_RIPROVA_MS) cameraInizializza();
-    return;
-  }
-  if (adesso - cameraUltimoFrameMs < CAMERA_PERIODO_MS) return;
-  cameraUltimoFrameMs = adesso;
-
-  const float percento = cameraConfronta();
-  if (percento < SOGLIA_MIN_PERCENTO || percento > SOGLIA_MAX_PERCENTO) return;
-  if (!eventoMaiVisto && adesso - ultimoEventoMs < EVENTO_PAUSA_MS) return;
-
-  ultimoEventoMs = adesso;
-  eventoMaiVisto = false;
-  Serial.printf("Movimento: %.1f %% dei blocchi, differenza media %.1f\n", percento,
-                ultimaDifferenza);
-  // Qui in futuro ci sarà il decider: per ora ogni evento prova a svegliare il Pi.
-  const bool wake = linkRichiediWake();
-  bufferAggiungi('E', wake ? 1 : 0, percento, ultimaDifferenza, 0);
+bool deciderValuta(const Misura &m) {
+  if (m.esito != MISURA_OK) return false;  // mai svegliare il Pi su una misura non valida
+  return false;
 }
 
 // ===========================================================================
@@ -437,71 +622,78 @@ void cameraAggiorna() {
 // UART  aperta solo con ALIVE alto. Il Pi fa le domande, l'ESP risponde:
 //
 //   Pi -> ESP        ESP -> Pi
-//   HELLO            INFO,<boot>,<uptime_ms>,<chip_id>,<indirizzo>,<in_buffer>,<persi>,<camera>*CS
-//   TIME,<epoch_s>   OK,TIME*CS
-//   GET              M,<boot>,<seq>,<eta_ms>,<esito>,<temp>,<umid>,<press>*CS
-//                    E,<boot>,<seq>,<eta_ms>,<wake>,<percento>,<differenza>*CS
-//                    END,<numero_righe>*CS
-//   ACK,<seq>        OK,ACK,<rimasti>*CS
+//   HELLO            INFO,<archivio>,<boot>,<uptime_ms>,<chip_id>,<indirizzo>,
+//                        <da_inviare>,<persi>,<flash>,<sd>*CRC
+//   TIME,<epoch_s>   OK,TIME*CRC
+//   GET,<max>        M,<seq>,<boot>,<eta_ms>,<epoch>,<esito>,<temp>,<umid>,<press>*CRC
+//                    W,<seq>,<boot>,<eta_ms>,<epoch>,<motivo>,<esito>,<seq_misura>*CRC
+//                    END,<numero_righe>,<ultimo_seq>,<altri>*CRC
+//   ACK,<seq>        OK,ACK,<rimasti>*CRC
 //
-// <eta_ms> è da quanto tempo esiste il record: il Pi ricava l'ora come
-// ora_di_ricezione - eta_ms. *CS è lo XOR dei caratteri prima di '*'.
+// <eta_ms> è da quanto tempo esiste il record. È vuoto se il record viene da
+// un avvio precedente dell'ESP: allora vale <epoch>, se diverso da 0.
 // ===========================================================================
 
 static HardwareSerial uartPi(1);  // la UART0 è il monitor USB
 static StatoWake statoWake = StatoWake::RIPOSO;
 static uint32_t inizioWakeMs = 0;
-static bool nessunWake = true;  // nessun wake dall'avvio: la pausa minima non si applica
+static uint64_t inizioWakeOraMs = 0;
+static MotivoWake motivoWake = WAKE_MANUALE;
+static uint32_t misuraWake = 0;  // seq della misura che ha chiesto il wake, 0 se manuale
+static bool nessunWake = true;   // nessun wake dall'avvio: la pausa minima non si applica
 static bool aliveVecchio = false;
-static uint32_t bootId = 0;
-static uint32_t epochAllAvvio = 0;  // ora UNIX ricevuta dal Pi riportata a millis() = 0
 static char riga[UART_RIGA_MAX];
 static size_t lunghezzaRiga = 0;
 
-void inviaRiga(const char *testo) {
-  uint8_t cs = 0;
-  for (const char *c = testo; *c; c++) cs ^= static_cast<uint8_t>(*c);
-  uartPi.printf("%s*%02X\n", testo, cs);
-}
+void inviaRiga(const char *testo) { uartPi.printf("%s*%04X\n", testo, crc16(testo)); }
 
-// Un float con due decimali, oppure campo vuoto se è NaN.
-void formatta(char *dest, size_t n, float v) {
-  if (isnan(v)) dest[0] = '\0';
-  else snprintf(dest, n, "%.2f", v);
-}
-
-void rispondiGet() {
-  char testo[96], a[12], b[12], c[12];
-  const uint32_t adesso = millis();
-  for (size_t i = 0; i < bufQuanti; i++) {
-    const Record &r = bufferRecord(i);
-    const unsigned long eta = adesso - r.istanteMs;
-    formatta(a, sizeof(a), r.v1);
-    formatta(b, sizeof(b), r.v2);
-    if (r.tipo == 'M') {
-      formatta(c, sizeof(c), r.v3);
-      snprintf(testo, sizeof(testo), "M,%08lX,%lu,%lu,%u,%s,%s,%s", (unsigned long)bootId,
-               (unsigned long)r.seq, eta, r.esito, a, b, c);
-    } else {
-      snprintf(testo, sizeof(testo), "E,%08lX,%lu,%lu,%u,%s,%s", (unsigned long)bootId,
-               (unsigned long)r.seq, eta, r.esito, a, b);
+// Manda al massimo `massimo` record non confermati, dal più vecchio.
+void rispondiGet(uint32_t massimo) {
+  char testo[RIGA_MAX], uscita[RIGA_MAX], eta[24];
+  uint32_t inviati = 0, ultimoVisto = ultimoConfermato;
+  bool altri = false;
+  for (size_t i = 0; i < numSegmenti && !altri; i++) {
+    File f = apriSegmento(segmenti[i].primo);
+    if (!f) {
+      // Record mai salvati, oppure solo sulla SD che è stata tolta: in questo
+      // caso restano sulla SD e si recuperano a mano.
+      Serial.printf("Segmento %lu non leggibile, saltato\n", (unsigned long)segmenti[i].primo);
+      continue;
     }
-    inviaRiga(testo);
+    Riga r;
+    while (leggiRiga(f, testo, sizeof(testo))) {
+      if (!analizzaRiga(testo, r)) {
+        Serial.println("Riga rovinata in memoria, saltata");
+        continue;
+      }
+      if (r.seq <= ultimoConfermato) continue;
+      if (inviati == massimo) {
+        altri = true;
+        break;
+      }
+      eta[0] = '\0';
+      if (r.boot == bootId) snprintf(eta, sizeof(eta), "%llu", (unsigned long long)(oraMs() - r.ms));
+      snprintf(uscita, sizeof(uscita), "%c,%lu,%08lX,%s,%lu,%s", r.tipo, (unsigned long)r.seq,
+               (unsigned long)r.boot, eta, (unsigned long)r.epoch, r.campi);
+      inviaRiga(uscita);
+      inviati++;
+      ultimoVisto = r.seq;
+    }
   }
-  snprintf(testo, sizeof(testo), "END,%u", (unsigned)bufQuanti);
-  inviaRiga(testo);
-  Serial.printf("Inviati al Pi %u record\n", (unsigned)bufQuanti);
+  snprintf(uscita, sizeof(uscita), "END,%lu,%lu,%d", (unsigned long)inviati,
+           (unsigned long)ultimoVisto, altri ? 1 : 0);
+  inviaRiga(uscita);
+  Serial.printf("Inviati al Pi %lu record%s\n", (unsigned long)inviati, altri ? ", ce ne sono altri" : "");
 }
 
 void eseguiComandoPi(char *cmd) {
-  char *asterisco = strchr(cmd, '*');  // il Pi non manda checksum: se c'è lo ignoriamo
-  if (asterisco) *asterisco = '\0';
-  char testo[96];
+  char testo[RIGA_MAX];
 
   if (strcmp(cmd, "HELLO") == 0) {
-    snprintf(testo, sizeof(testo), "INFO,%08lX,%lu,%02X,%02X,%u,%lu,%d", (unsigned long)bootId,
-             (unsigned long)millis(), bmeChipId, bmeIndirizzo, (unsigned)bufQuanti,
-             (unsigned long)recordPersi, cameraPronta ? 1 : 0);
+    snprintf(testo, sizeof(testo), "INFO,%08lX,%08lX,%llu,%02X,%02X,%lu,%lu,%d,%d",
+             (unsigned long)archivioId, (unsigned long)bootId, (unsigned long long)oraMs(), bmeChipId,
+             bmeIndirizzo, (unsigned long)daInviare(), (unsigned long)recordPersi,
+             flashPronta ? 1 : 0, sdPronta ? 1 : 0);
     inviaRiga(testo);
   } else if (strncmp(cmd, "TIME,", 5) == 0) {
     const unsigned long epoch = strtoul(cmd + 5, nullptr, 10);
@@ -509,13 +701,14 @@ void eseguiComandoPi(char *cmd) {
       inviaRiga("ERR,TIME");
       return;
     }
-    epochAllAvvio = epoch - millis() / 1000;
+    epochAllAvvio = epoch - (uint32_t)(oraMs() / 1000);
     inviaRiga("OK,TIME");
-  } else if (strcmp(cmd, "GET") == 0) {
-    rispondiGet();
+  } else if (strncmp(cmd, "GET,", 4) == 0) {
+    const uint32_t n = strtoul(cmd + 4, nullptr, 10);
+    rispondiGet(n == 0 ? PAGINA_MAX : std::min(n, PAGINA_MAX));
   } else if (strncmp(cmd, "ACK,", 4) == 0) {
-    bufferConferma(strtoul(cmd + 4, nullptr, 10));
-    snprintf(testo, sizeof(testo), "OK,ACK,%u", (unsigned)bufQuanti);
+    memoriaConferma(strtoul(cmd + 4, nullptr, 10));
+    snprintf(testo, sizeof(testo), "OK,ACK,%lu", (unsigned long)daInviare());
     inviaRiga(testo);
   } else if (cmd[0] != '\0') {
     snprintf(testo, sizeof(testo), "ERR,%.60s", cmd);
@@ -553,27 +746,36 @@ void chiudiUart() {
   Serial.println("ALIVE basso: Pi spento, UART chiusa");
 }
 
+void salvaWake(MotivoWake motivo, EsitoWake esito, uint32_t seqMisura, uint64_t ms) {
+  char campi[32];
+  snprintf(campi, sizeof(campi), "%u,%u,%lu", motivo, esito, (unsigned long)seqMisura);
+  memoriaSalva('W', ms, campi);
+}
+
 // Chiede di accendere il Pi. Non fa niente se il Pi è già acceso (un'altra
 // pressione di J2 lo spegnerebbe), se c'è già un wake in corso o se l'ultimo
-// è troppo recente. Restituisce true se l'impulso è partito.
-bool linkRichiediWake() {
+// è troppo recente. Ogni richiesta lascia un record 'W': quelle ignorate
+// subito, quelle partite quando si sa se il Pi si è acceso.
+bool linkRichiediWake(MotivoWake motivo, uint32_t seqMisura) {
   const uint32_t adesso = millis();
-  if (statoWake != StatoWake::RIPOSO) {
-    Serial.println("Wake ignorato: ce n'è già uno in corso");
-    return false;
-  }
-  if (!nessunWake && adesso - inizioWakeMs < WAKE_PAUSA_MIN_MS) {
-    Serial.println("Wake ignorato: l'ultimo è troppo recente");
+  if (statoWake != StatoWake::RIPOSO ||
+      (!nessunWake && adesso - inizioWakeMs < WAKE_PAUSA_MIN_MS)) {
+    Serial.println("Wake ignorato: ce n'è uno in corso o troppo recente");
+    salvaWake(motivo, WAKE_RAVVICINATO, seqMisura, oraMs());
     return false;
   }
   if (digitalRead(PIN_ALIVE) == HIGH) {
     Serial.println("Wake ignorato: il Pi è già acceso");
+    salvaWake(motivo, WAKE_PI_ACCESO, seqMisura, oraMs());
     return false;
   }
   Serial.println("Impulso WAKE");
   digitalWrite(PIN_WAKE, HIGH);
   statoWake = StatoWake::IMPULSO;
   inizioWakeMs = adesso;
+  inizioWakeOraMs = oraMs();
+  motivoWake = motivo;
+  misuraWake = seqMisura;
   nessunWake = false;
   return true;
 }
@@ -592,9 +794,11 @@ void aggiornaWake(bool alive) {
       break;
     case StatoWake::ATTESA_ALIVE:
       if (alive) {
+        salvaWake(motivoWake, WAKE_RIUSCITO, misuraWake, inizioWakeOraMs);
         Serial.printf("Wake riuscito: ALIVE alto dopo %lu ms\n", (unsigned long)trascorso);
         statoWake = StatoWake::RIPOSO;
       } else if (trascorso >= WAKE_ATTESA_ALIVE_MS) {
+        salvaWake(motivoWake, WAKE_FALLITO, misuraWake, inizioWakeOraMs);
         Serial.println("Wake fallito: ALIVE ancora basso");
         statoWake = StatoWake::RIPOSO;
       }
@@ -611,10 +815,6 @@ void linkAggiorna() {
   if (alive) leggiComandiPi();
 }
 
-// Ora UNIX ricevuta dal Pi (0 se non ancora ricevuta). Servirà a forecaster
-// e decider per i gradi-giorno e l'ora del giorno.
-uint32_t oraUnix() { return epochAllAvvio ? epochAllAvvio + millis() / 1000 : 0; }
-
 // ===========================================================================
 // 6. DIAGNOSTICA (compilata solo con DIAGNOSTICA = 1)
 // Prove di cablaggio al banco. Alcune sono bloccanti (durano qualche
@@ -623,9 +823,9 @@ uint32_t oraUnix() { return epochAllAvvio ? epochAllAvvio + millis() / 1000 : 0;
 #if DIAGNOSTICA
 
 // GPIO liberi su cui cercare il BME280 se non risponde dove ce lo aspettiamo.
-// Esclusi: WAKE, ALIVE, UART, camera (4-18), USB (19-20), PSRAM (35-37),
-// UART0 (43-44) e strapping (0, 3, 45, 46).
-constexpr int PIN_CANDIDATI[] = {21, 47, 48, 14, 38, 39, 40};
+// Esclusi: WAKE, ALIVE, UART, connettore camera (4-13, 15-18), USB (19-20),
+// PSRAM (35-37), microSD (38-40), UART0 (43-44) e strapping (0, 3, 45, 46).
+constexpr int PIN_CANDIDATI[] = {21, 47, 48, 14};
 
 int scansionaSilenziosa() {
   int trovati = 0;
@@ -710,26 +910,31 @@ void diagPonteUart() {
   }
 }
 
-// Stampa per 10 s la percentuale di blocchi cambiati: serve a tarare le soglie
-// muovendo una mano o un oggetto davanti alla camera.
-void diagCamera() {
-  if (!cameraPronta) {
-    Serial.println("  camera non pronta");
+// Formatta la flash, ma solo se non si monta: con la flash sana non fa niente.
+// Crea un archivio nuovo, perché i vecchi seq non sono più noti.
+void diagRipristinaFlash() {
+  if (flashPronta) {
+    Serial.println("  la flash è sana, non la tocco");
     return;
   }
-  const uint32_t inizio = millis();
-  while (millis() - inizio < 10000) {
-    const float p = cameraConfronta();
-    Serial.printf("  %5.1f %% blocchi cambiati, differenza media %5.1f %s\n", p,
-                  ultimaDifferenza,
-                  p >= SOGLIA_MIN_PERCENTO && p <= SOGLIA_MAX_PERCENTO ? "<- evento" : "");
-    delay(CAMERA_PERIODO_MS);
+  if (!LittleFS.format() || !LittleFS.begin(false)) {
+    Serial.println("  formattazione fallita: controllare partitions.csv e Flash Size 16MB");
+    return;
   }
+  flashPronta = true;
+  nvs.putBool("formattata", true);
+  LittleFS.mkdir("/bme");
+  nuovoArchivio();
+  prossimoSeq = 1;
+  recordPersi = 0;
+  if (sdPronta) sdMonta();
+  indicizza();
+  Serial.println("  flash formattata, archivio nuovo");
 }
 
 void diagAiuto() {
   Serial.println("Diagnostica: p linee I2C, a scansione su tutte le coppie di pin,");
-  Serial.println("             l segui ALIVE 20 s, u ponte UART, c movimento 10 s");
+  Serial.println("             l segui ALIVE 20 s, u ponte UART, z ripristina flash guasta");
 }
 
 bool eseguiComandoDiagnostica(char c) {
@@ -738,7 +943,7 @@ bool eseguiComandoDiagnostica(char c) {
     case 'a': diagTutteLeCoppie(); return true;
     case 'l': diagSeguiAlive(20000); return true;
     case 'u': diagPonteUart(); return true;
-    case 'c': diagCamera(); return true;
+    case 'z': diagRipristinaFlash(); return true;
     default: return false;
   }
 }
@@ -751,13 +956,18 @@ bool eseguiComandoDiagnostica(char c) {
 
 void stampaStato() {
   Serial.printf("Boot ID %08lX, acceso da %lu s, ora UNIX dal Pi %lu\n", (unsigned long)bootId,
-                (unsigned long)(millis() / 1000), (unsigned long)oraUnix());
+                (unsigned long)(oraMs() / 1000), (unsigned long)epochDi(oraMs()));
   Serial.printf("Pi: %s\n", aliveVecchio ? "acceso (ALIVE alto)" : "spento");
   if (bmePronto) Serial.printf("BME280: indirizzo 0x%02X, chip ID 0x%02X\n", bmeIndirizzo, bmeChipId);
   else Serial.println("BME280: non trovato");
-  Serial.printf("Camera: %s, ultimo confronto %.1f %%\n", cameraPronta ? "pronta" : "non pronta",
-                ultimaPercentuale);
-  Serial.printf("Buffer: %u record, %lu persi\n", (unsigned)bufQuanti, (unsigned long)recordPersi);
+  Serial.printf("Memoria: flash %s, microSD %s, archivio %08lX\n", flashPronta ? "ok" : "NON DISPONIBILE",
+                sdPronta ? "ok" : "assente", (unsigned long)archivioId);
+  if (flashPronta) {
+    Serial.printf("Flash: %u KB usati su %u\n", (unsigned)(LittleFS.usedBytes() / 1024),
+                  (unsigned)(LittleFS.totalBytes() / 1024));
+  }
+  Serial.printf("Record da inviare al Pi: %lu, persi %lu\n", (unsigned long)daInviare(),
+                (unsigned long)recordPersi);
 }
 
 void stampaAiuto() {
@@ -774,7 +984,7 @@ void leggiComandiUsb() {
     if (eseguiComandoDiagnostica(c)) continue;
 #endif
     switch (c) {
-      case 'w': linkRichiediWake(); break;
+      case 'w': linkRichiediWake(WAKE_MANUALE, 0); break;
       case 'r': bmeMisuraESalva(); break;
       case 's': stampaStato(); break;
       case 'i': scansionaI2c(); break;
@@ -803,18 +1013,18 @@ void setup() {
   Serial.printf("Pin: WAKE=%d ALIVE=%d UART TX=%d RX=%d I2C SDA=%d SCL=%d\n", PIN_WAKE, PIN_ALIVE,
                 PIN_UART_TX, PIN_UART_RX, PIN_I2C_SDA, PIN_I2C_SCL);
 
+  memoriaInizializza();
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, I2C_FREQUENZA_HZ);
   if (!bmeInizializza()) {
     Serial.println("BME280 non trovato, riprovo ogni 10 s");
     scansionaI2c();
   }
-  cameraInizializza();
   stampaAiuto();
 }
 
 void loop() {
   bmeAggiorna();
-  cameraAggiorna();
+  memoriaAggiorna();
   linkAggiorna();
   leggiComandiUsb();
   delay(10);

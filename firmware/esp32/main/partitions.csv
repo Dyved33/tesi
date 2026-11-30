@@ -1,0 +1,8 @@
+# Partizioni della flash da 16 MB. Arduino IDE usa questo file da solo perché
+# sta nella cartella dello sketch. "spiffs" è solo il nome che LittleFS cerca.
+# Name,   Type, SubType,  Offset,   Size
+nvs,      data, nvs,      0x9000,   0x5000
+otadata,  data, ota,      0xe000,   0x2000
+app0,     app,  ota_0,    0x10000,  0x300000
+spiffs,   data, spiffs,   0x310000, 0xCE0000
+coredump, data, coredump, 0xFF0000, 0x10000

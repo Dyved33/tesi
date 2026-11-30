@@ -4,8 +4,8 @@ Moduli:
 
 - ``capture_client``: scatta le foto e scrive accanto a ognuna il CSV dei metadati;
   è il programma principale, sia per l'app selettiva sia per quella continuativa;
-- ``esp_link``: scarica dall'ESP32 misure del BME280 ed eventi della camera
-  (data/bme280.csv, data/camera_events.csv);
+- ``esp_link``: scarica dall'ESP32 misure del BME280 e richieste di wake
+  (data/bme280/, data/wakes.csv);
 - ``sensors``: legge i sensori collegati al Pi (data/sensors.csv);
 - ``gps_reader``: legge una posizione dal GPS (frasi NMEA);
 - ``storage``: scrittura dei file CSV;

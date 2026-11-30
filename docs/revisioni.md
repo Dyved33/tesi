@@ -2,6 +2,32 @@
 
 Qui teniamo traccia di cosa cambiamo nel repository a ogni revisione e perché. La revisione più recente sta in alto.
 
+## 30/11/2026: wake deciso dalle misure, memoria su flash e microSD
+
+Avevamo frainteso il procedimento: non è una camera a rilevare l'evento che accende il Pi. L'ESP riceve i dati del BME280 e, quando il machine learning (da fare) riconosce certi valori, sveglia il Pi, che scatta la foto e salva i metadati. In più l'ESP deve conservare tutte le misure e mandarle al Pi al risveglio, non tenerle solo in RAM.
+
+### Firmware ESP32
+
+- Tolto il rilevamento del movimento con la OV3660: sezione camera, comando `c`, record `E`. La PSRAM non serve più.
+- Nuovo `deciderValuta()`: riceve ogni misura e per ora risponde sempre no. Il Pi si sveglia solo con `w`.
+- Le misure si salvano in CSV nella flash (LittleFS) e, se c'è, sulla microSD. Resistono ai riavvii e, dopo l'ACK del Pi, si cancellano da tutte e due. Nuovo file `partitions.csv`.
+- Ogni richiesta di wake lascia un record `W` con motivo, esito e misura che l'ha causata.
+- `seq` non riparte al riavvio; i record si identificano con (archivio, seq).
+- Nuovo comando di diagnostica `z` per ripristinare una flash guasta. Tolti i GPIO 38-40 dalla ricerca `a`, perché ora sono della microSD.
+
+### Protocollo e software del Pi
+
+- Righe CSV con CRC-16 al posto dello XOR, e `GET` a pagine con un limite di tempo: così anche mesi di misure non superano il timeout del servizio.
+- L'ora di una misura è vuota (`time_source` = `unknown`) se l'ESP si è riavviato prima di riceverla.
+- `bme280.csv` diventa la cartella `bme280/`, con un CSV per risveglio (uno al giorno nell'app continuativa); `camera_events.csv` diventa `wakes.csv`.
+- Nel CSV della foto: nome del file con tutte le misure (`bme_file`), wake che ha acceso il Pi e misura che l'ha causato.
+
+Il firmware e il Pi vanno aggiornati insieme, perché il protocollo non è compatibile con quello di prima.
+
+### Come è stato provato
+
+Su PC, con il firmware vero compilato con librerie Arduino simulate e collegato a `esp_link.py` su una pseudo-seriale: riavvii, righe corrotte, caduta prima dell'ACK, SD assente, inserita dopo o guasta, flash guasta o piena, riga troncata, wake riuscito, fallito e ignorato. Non è ancora stato compilato con Arduino IDE né provato sulla scheda.
+
 ## 27/11/2026 (seconda parte): chiusura di `issues.md`
 
 Abbiamo chiuso tutte le voci rimaste aperte e tolto `issues.md`. Le cose che si possono fare solo con le schede in mano sono diventate passi delle [prove al banco](setup-risveglio.md#4-prove-al-banco) con il risultato atteso, e il resto è nella lista "Da fare" del README.

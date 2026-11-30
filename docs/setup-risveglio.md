@@ -2,13 +2,13 @@
 
 Qui ci sono le configurazioni di Pi ed ESP, i collegamenti tra le due schede e l'ordine in cui fare le prove al banco. I requisiti vengono da [`plan.pdf`](plan.pdf), i pin da [pinout.md](pinout.md).
 
-## A che punto siamo (27/11/2026)
+## A che punto siamo (30/11/2026)
 
 - Il wake funziona: dal monitor dell'ESP il comando `w` accende il Pi.
 - Dopo il ciclo il Pi torna in halt da solo: è il comportamento voluto di `insect-capture.service`.
 - L'ESP non trova il BME280: la scansione I2C non vede nessun dispositivo, nemmeno con SDA e SCL scambiati. Non è un problema di indirizzo ma di collegamento. Vedi la sezione 2.4.
 - Il ricevitore delle misure sul Pi adesso c'è (`smartcam.esp_link`), ma serve il filo in più Pi GPIO14 → ESP GPIO41.
-- Il firmware adesso usa la OV3660 per rilevare il movimento e accendere il Pi: è compilato ma non ancora provato sulla scheda.
+- Il 30/11 il firmware è cambiato: il Pi non si sveglia più per il movimento ma per decisione del decider, che per ora è un segnaposto (si sveglia solo con `w`). Le misure si salvano su flash e microSD. È provato solo su PC con una scheda simulata: va compilato con Arduino IDE e provato sulla scheda.
 
 ---
 
@@ -126,29 +126,30 @@ Per tornare al funzionamento normale basta cancellarlo.
 
 ### 2.1 Scheda e firmware
 
-La scheda è una ESP32-S3-CAM generica: modulo ESP32-S3-N16R8 (16 MB di flash, 8 MB di PSRAM), camera OV3660 collegata con il suo cavo flat, slot microSD, due USB-C. Non c'è uno schema ufficiale per questa revisione, quindi la mappa dei GPIO in [pinout.md](pinout.md) è da confermare al banco.
+La scheda è una ESP32-S3-CAM generica: modulo ESP32-S3-N16R8 (16 MB di flash, 8 MB di PSRAM), camera OV3660, che non usiamo (si può staccare il suo cavo flat per risparmiare corrente), slot microSD, due USB-C. Non c'è uno schema ufficiale per questa revisione, quindi la mappa dei GPIO in [pinout.md](pinout.md) è da confermare al banco.
 
 Il firmware è un unico file, `firmware/esp32/main/main.ino`. Fa quattro cose:
 
 - misura il BME280 ogni minuto;
-- guarda la scena con la OV3660 e, se vede un movimento, accende il Pi;
-- tiene misure ed eventi in un buffer finché il Pi non li scarica;
+- salva ogni misura nella flash e, se c'è, sulla microSD, finché il Pi non l'ha scaricata;
+- passa ogni misura al decider e, se risponde sì, accende il Pi;
 - risponde ai comandi del Pi sulla UART.
 
-Forecaster e decider non ci sono ancora: per ora ogni movimento prova a svegliare il Pi, con almeno 30 s tra un wake e l'altro.
+Forecaster e decider non ci sono ancora: `deciderValuta()` (sezione 4 del firmware) risponde sempre no e il Pi si sveglia solo con il comando `w`. Tra due wake passano almeno 30 s.
 
 In cima al file c'è l'interruttore `#define DIAGNOSTICA 0`. Con `1` lo stesso firmware ha in più i comandi per provare il cablaggio (sezione 2.3). Il codice di campo è identico nelle due versioni, quindi non ci sono due copie da tenere allineate. In campo va caricato con `0`.
 
-La Camera Module 3 non si può collegare all'ESP32-S3: usa un'interfaccia MIPI CSI-2 e l'ESP32-S3 ha solo l'interfaccia parallela (DVP) della OV3660. Per questo la CM3 resta sul Pi e fa le foto vere, mentre la OV3660 serve solo a capire quando vale la pena accendere il Pi.
+La Camera Module 3 non si può collegare all'ESP32-S3: usa un'interfaccia MIPI CSI-2 e l'ESP32-S3 ha solo l'interfaccia parallela (DVP) della OV3660. La CM3 resta quindi sul Pi e serve solo a fare le foto: non sveglia niente. A decidere sono le misure del BME280.
 
 ### 2.2 Caricare il firmware (Arduino IDE)
 
-1. Installare il supporto per le schede ESP32 (Board Manager: "esp32" di Espressif, versione 3.x) e la libreria "SparkFun BME280" dal Library Manager. Il driver della camera (`esp_camera.h`) è già compreso nel pacchetto ESP32.
+1. Installare il supporto per le schede ESP32 (Board Manager: "esp32" di Espressif, versione 3.x) e la libreria "SparkFun BME280" dal Library Manager. LittleFS, SD_MMC e Preferences sono già nel pacchetto ESP32.
 2. Aprire `firmware/esp32/main/main.ino`.
 3. Impostare:
    - scheda "ESP32S3 Dev Module";
    - Flash Size "16MB (128Mb)";
-   - PSRAM "OPI PSRAM" (necessaria: i fotogrammi della camera stanno in PSRAM);
+   - Partition Scheme: qualsiasi, perché vale il file `partitions.csv` nella cartella dello sketch (3 MB per il programma, 12,9 MB per le misure);
+   - PSRAM: non serve;
    - USB CDC On Boot "Disabled" (il monitor passa dal convertitore USB-seriale);
    - Upload Speed 921600 (se dà errori, 115200).
 4. Collegare la USB-C del convertitore USB-seriale (di solito marcata "COM"), scegliere la porta e caricare. Se l'upload resta fermo su "Connecting...", tenere premuto BOOT, premere e rilasciare RST, poi rilasciare BOOT.
@@ -161,8 +162,8 @@ Conviene caricare il firmware con il Pi spento o scollegato, finché non abbiamo
 | Comando | Cosa fa |
 |---|---|
 | `w` | wake del Pi; non fa niente se il Pi è già acceso o se l'ultimo wake è di meno di 30 s fa |
-| `r` | misura subito e la mette nel buffer |
-| `s` | stato: boot ID, Pi acceso/spento, BME280, camera, record nel buffer, ora ricevuta dal Pi |
+| `r` | misura subito e la salva |
+| `s` | stato: boot ID, Pi acceso/spento, BME280, flash e microSD, record da inviare, ora ricevuta dal Pi |
 | `i` | scansione del bus I2C |
 | `h` | aiuto |
 
@@ -171,10 +172,10 @@ In più, con `DIAGNOSTICA 1`:
 | Comando | Cosa fa |
 |---|---|
 | `p` | livello delle linee SDA e SCL: dice se il modulo BME280 è collegato e alimentato |
-| `a` | cerca dispositivi I2C su tutte le coppie dei GPIO liberi 14, 21, 38, 39, 40, 47, 48 |
+| `a` | cerca dispositivi I2C su tutte le coppie dei GPIO liberi 14, 21, 47, 48 |
 | `l` | segue ALIVE per 20 s e stampa ogni cambio |
 | `u` | ponte UART: quello che arriva dal Pi va sul monitor e viceversa (`~` per uscire) |
-| `c` | per 10 s stampa la percentuale di immagine cambiata, per tarare le soglie del movimento |
+| `z` | formatta la flash, ma solo se non si monta; le misure che conteneva sono perse e nasce un archivio nuovo |
 
 Questi comandi bloccano il firmware per qualche secondo, ed è il motivo per cui non stanno nella versione di campo.
 
@@ -187,17 +188,15 @@ La scansione I2C che non trova niente su nessun indirizzo, nemmeno scambiando SD
 3. `a` prova tutte le coppie dei GPIO liberi. Se il sensore risponde su un'altra coppia, i fili sono su pin diversi da quelli che pensiamo (succede facilmente leggendo la serigrafia dell'header);
 4. quando risponde, il messaggio all'avvio (o `s`) dice se è un BME280 (chip ID 0x60) o un BMP280 (0x58, senza umidità).
 
-### 2.5 Rilevamento del movimento
+### 2.5 Memoria e decider
 
-La camera lavora in scala di grigi a 160×120, un fotogramma ogni mezzo secondo. L'immagine è divisa in 192 blocchi da 10×10 pixel e per ogni blocco si confronta la luminosità media con uno "sfondo" che segue lentamente la scena, così le variazioni graduali di luce non contano. C'è un evento quando cambia almeno il 3% dei blocchi. Sopra il 60% consideriamo che sia cambiata la luce (una nuvola, l'esposizione automatica) e lo sfondo riparte da zero. Un movimento che continua conta come un solo evento ogni 10 s.
+Ogni misura del BME280 viene prima salvata e poi passata a `deciderValuta()`. Se la risposta è sì l'ESP manda l'impulso WAKE. Il machine learning andrà dentro quella funzione, senza toccare il resto. Ogni richiesta di wake lascia un record con motivo, esito e misura che l'ha causata.
 
-Ogni evento finisce nel buffer con la percentuale di blocchi cambiati e un flag che dice se ha acceso il Pi. Sul Pi arriva in `data/camera_events.csv`, e il CSV della foto riporta l'evento che ha causato il wake.
-
-Le soglie sono in cima al file e vanno tarate in campo con il comando `c`. A 160×120 un insetto piccolo lontano dalla camera occupa pochi pixel: è un primo filtro grezzo, che il decider dovrà migliorare.
+La flash interna basta da sola per alcuni mesi di misure. La microSD è facoltativa: formattata FAT32, fa da seconda copia e da estensione quando la flash si riempie. Il firmware non formatta mai la SD. I dettagli sono in [protocollo-uart.md](protocollo-uart.md#la-memoria-dellesp).
 
 ### 2.6 Collegamento con il Pi
 
-I fili sono in [pinout.md](pinout.md), il protocollo in [protocollo-uart.md](protocollo-uart.md). In breve: l'ESP apre la UART quando ALIVE sale, il Pi chiede i record con `GET` e li conferma con `ACK` dopo averli salvati. I record confermati escono dal buffer, gli altri restano lì.
+I fili sono in [pinout.md](pinout.md), il protocollo in [protocollo-uart.md](protocollo-uart.md). In breve: l'ESP apre la UART quando ALIVE sale, il Pi chiede i record con `GET` e li conferma con `ACK` dopo averli salvati. I record confermati si cancellano da flash e microSD, gli altri restano.
 
 ---
 
@@ -236,7 +235,7 @@ Andare in ordine e passare alla prova dopo solo se il risultato è quello atteso
 1. Pi da solo. Avviarlo, controllare EEPROM (`rpi-eeprom-config`), `config.txt` e i comandi di 1.2. Fare `sudo halt` e verificare che il pulsante lo riaccenda. Con `timedatectl` controllare che l'ora sia giusta anche dopo aver tolto la rete e riavviato: se non lo è, manca la batteria dell'RTC (1.3).
 2. ALIVE sul Pi. Misurare GPIO17 (pin 11) rispetto a GND con il Pi acceso, durante lo spegnimento e in halt. Ci aspettiamo 3,3 V da acceso e 0 V in halt.
 3. BME280. Caricare il firmware con `DIAGNOSTICA 1`, aprire il monitor e seguire la sezione 2.4 (`p`, `i`, `a`) finché all'avvio non compare "BME280 trovato". Controllare il chip ID: se è 0x58 il modulo è un BMP280 e l'umidità non ci sarà, quindi va comprato un BME280 vero.
-4. Camera. All'avvio deve comparire "Camera pronta". Se compare "Camera non inizializzata", controllare il flat e la tabella dei pin della camera in [pinout.md](pinout.md#3-esp32-s3-cam). Con `c`, muovere una mano davanti alla camera: le righe devono passare da circa 0% a sopra il 3% e segnare "evento".
+4. Memoria. All'avvio deve comparire "Memoria: flash ok". Se dice "NON DISPONIBILE" controllare Flash Size 16MB e `partitions.csv`. Fare qualche misura con `r`, premere RST e controllare con `s` che i record da inviare siano ancora lì. Poi inserire una microSD FAT32 e riavviare: deve dire "microSD ok" (se no, controllare i pin 38, 39, 40 in [pinout.md](pinout.md#3-esp32-s3-cam)). Ripetere togliendo l'alimentazione invece di premere RST.
 5. WAKE al reset. Con l'oscilloscopio su GPIO42, premere RST dell'ESP e togliere e ridare alimentazione: il pin deve restare basso, senza impulsi. Se un impulso c'è, ogni reset dell'ESP accenderebbe il Pi (o lo spegnerebbe se acceso): mettere una resistenza da 10 kΩ tra GPIO42 e GND e ripetere.
 6. PC817 senza Pi. Con l'ESP che manda l'impulso (`w`), misurare in tensione che il transistor del PC817 commuti. Con il multimetro, a Pi spento, trovare quale pad J2 è la massa.
 
@@ -247,9 +246,9 @@ Andare in ordine e passare alla prova dopo solo se il risultato è quello atteso
 9. Con il Pi acceso, comando `l`: ALIVE deve essere HIGH. Comando `w`: deve rifiutarsi di mandare l'impulso.
 10. Con il file `maintenance` presente, `sudo halt`, poi `w`: un solo impulso, il Pi si avvia, ALIVE sale. Il Pi deve restare acceso (il servizio è saltato).
 11. UART. Collegare le due linee con le resistenze da 1 kΩ. Con il comando `u` e `picocom -b 115200 /dev/ttyAMA0` sul Pi, quello che si scrive da una parte deve comparire dall'altra.
-12. Sul Pi: `.venv/bin/python -m smartcam.esp_link` deve scaricare misure ed eventi e scriverli in `data/bme280.csv` e `data/camera_events.csv`; lanciato una seconda volta deve ricevere solo quelli nuovi.
-13. Ciclo completo. `bash raspberry_pi/capture_rpi.sh --oneshot`: una foto, il suo CSV, una riga in `sensors.csv`, le misure nuove in `bme280.csv` e gli eventi nuovi in `camera_events.csv`.
-14. Solo a questo punto: caricare il firmware con `DIAGNOSTICA 0`, abilitare il servizio (1.5), togliere `maintenance` e mettere il Pi in halt. Un movimento davanti alla OV3660 deve accendere il Pi, che fa il ciclo e torna in halt da solo; ALIVE deve tornare basso.
+12. Sul Pi: `.venv/bin/python -m smartcam.esp_link` deve scaricare le misure in un nuovo file di `data/bme280/` e i wake in `data/wakes.csv`; lanciato una seconda volta deve ricevere solo quelli nuovi.
+13. Ciclo completo. `bash raspberry_pi/capture_rpi.sh --oneshot`: una foto, il suo CSV, una riga in `sensors.csv`, un file in `bme280/` con le misure nuove, il cui nome è nella colonna `bme_file` del CSV della foto.
+14. Solo a questo punto: caricare il firmware con `DIAGNOSTICA 0`, abilitare il servizio (1.5), togliere `maintenance` e mettere il Pi in halt. Il comando `w` deve accendere il Pi, che fa il ciclo e torna in halt da solo; ALIVE deve tornare basso, e nel CSV della foto `wake_reason` deve essere `manuale`.
 
 ### C. Sensori del Pi
 
@@ -261,5 +260,5 @@ Da fare quando avremo i modelli definitivi.
 
 ### D. In campo
 
-18. Taratura del movimento. Con `DIAGNOSTICA 1` e la camera puntata sulla scena vera, usare `c` a diverse ore del giorno. Le soglie in cima a `main.ino` vanno scelte in modo che il passaggio di un insetto superi `SOGLIA_MIN_PERCENTO` e il vento sulle foglie no. Dopo qualche giorno di raccolta, confrontare `camera_events.csv` con le foto per contare i wake inutili.
-19. Consumi. Misurare la corrente dell'ESP con la camera accesa e quella del Pi nelle varie fasi (halt, avvio, scatto, spegnimento), come chiede il piano per lo studio energetico.
+18. Memoria. Lasciare il Pi in halt per qualche giorno, poi svegliarlo e controllare che non ci siano buchi nei `seq` (unendo `bme280/` e `wakes.csv`) e quanto dura lo scambio. Ripetere con e senza microSD.
+19. Consumi. Misurare la corrente dell'ESP (con e senza microSD, con e senza flat della OV3660) e quella del Pi nelle varie fasi (halt, avvio, scatto, spegnimento), come chiede il piano per lo studio energetico.

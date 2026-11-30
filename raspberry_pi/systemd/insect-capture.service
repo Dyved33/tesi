@@ -1,5 +1,5 @@
 # Unità systemd per l'app selettiva: al boot (dopo il wake dall'ESP) fa una
-# foto, scarica misure ed eventi dall'ESP, legge i sensori e poi spegne il Pi
+# foto, scarica le misure dall'ESP, legge i sensori e poi spegne il Pi
 # (halt). Lo spegnimento a fine ciclo è voluto.
 # Utente e percorsi sono quelli del nostro Pi (rpi5-03): vanno adattati.
 # Documentazione: docs/setup-risveglio.md
@@ -17,8 +17,9 @@
 #   finché qualcuno non interviene.
 # - TimeoutStartSec: se lo script si blocca dopo questo tempo systemd lo
 #   termina e il Pi si spegne. Con Type=oneshot, se non lo si imposta, il
-#   timeout è disattivato. 180 s bastano anche a scaricare dall'ESP due
-#   giorni di misure (circa 15 s a 115200 baud).
+#   timeout è disattivato. Lo scaricamento dall'ESP si ferma da solo dopo
+#   ESP_SYNC_BUDGET (90 s, circa 10 giorni di misure) e il resto arriva al
+#   ciclo dopo, quindi 180 s bastano.
 # - ConditionPathExists=!...: "interruttore di manutenzione". Se esiste il
 #   file /boot/firmware/maintenance l'unità viene saltata (non conta come
 #   fallimento) e il Pi resta acceso, così ci si può collegare in SSH.

@@ -9,11 +9,11 @@
 ## Test e integrazione continua
 
 - Test con pytest. Si possono testare su PC le parti che non dipendono dall'hardware: `parse_gga`, `build_center_roi`, `resolve_af_settings`, `in_daily_window`, `storage.append_rows` e `esp_link.sync()`. Per quest'ultimo basta un finto ESP su una pseudo-seriale (`pty.openpty()`), come abbiamo fatto a mano nella revisione del 27/11.
-- GitHub Actions. Un workflow che a ogni push lancia i test e compila il firmware con `arduino-cli` in tutte e due le versioni (`DIAGNOSTICA` 0 e 1), così ci accorgiamo subito se un commit rompe la compilazione (è già successo: a novembre due `.ino` nella stessa cartella impedivano di compilare).
+- GitHub Actions. Un workflow che a ogni push lancia i test e compila il firmware con `arduino-cli` in tutte e due le versioni (`DIAGNOSTICA` 0 e 1) e fa girare la simulazione su PC del firmware contro `esp_link` (fatta a mano nella revisione del 30/11), così ci accorgiamo subito se un commit rompe la compilazione (è già successo: a novembre due `.ino` nella stessa cartella impedivano di compilare).
 
 ## Licenza
 
-Manca un file `LICENSE`. Il codice usa o adatta parti con licenza MIT (pynmea2, SparkFun BME280), BSD (gpiozero) e Apache-2.0 (pin della camera dall'esempio CameraWebServer di Espressif). Chiedono tutte di mantenere l'avviso di copyright.
+Manca un file `LICENSE`. Il codice usa o adatta parti con licenza MIT (pynmea2, SparkFun BME280) e BSD (gpiozero). Chiedono tutte di mantenere l'avviso di copyright.
 
 ## Diario delle prove al banco
 

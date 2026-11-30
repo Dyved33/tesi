@@ -2,7 +2,7 @@
 
 In questo file ci sono tutti i collegamenti tra Raspberry Pi 5, ESP32-S3-CAM, BME280 e sensori del Pi. Quando cambiamo un pin nel codice va cambiato anche qui. I pin sono definiti in:
 
-- `firmware/esp32/main/main.ino`, sezione 1 (ESP32: collegamento con il Pi, BME280 e camera)
+- `firmware/esp32/main/main.ino`, sezione 1 (ESP32: collegamento con il Pi, BME280 e microSD)
 - `raspberry_pi/smartcam/sensors.py` e `raspberry_pi/smartcam/config.py` (Pi)
 
 Stato: il 27/11/2026 abbiamo provato WAKE (il Pi si accende con il comando `w`). Tutto il resto è ancora da provare al banco. Le righe con "da verificare" si basano su schede simili alla nostra e non su uno schema ufficiale.
@@ -121,7 +121,7 @@ dtparam=spi=on         # SPI0 per l'MCP3008
 
 ## 3. ESP32-S3-CAM
 
-La scheda è una ESP32-S3-CAM generica con modulo ESP32-S3-N16R8, camera OV3660 collegata con il suo cavo flat, slot microSD e due USB-C (PCB `V1695` / `127294G_Y1127_231016`). Non abbiamo trovato uno schema ufficiale, quindi l'assegnazione della camera e della SD viene da schede simili (Freenove ESP32-S3 WROOM CAM e il modello `ESP32S3_EYE` di `camera_pins.h` nell'esempio CameraWebServer di Espressif). Il firmware usa questi pin per la camera: se all'avvio stampa "Camera non inizializzata", la prima cosa da controllare è questa tabella. La posizione di ogni GPIO sull'header va letta dalla serigrafia della scheda.
+La scheda è una ESP32-S3-CAM generica con modulo ESP32-S3-N16R8, camera OV3660 (non usata), slot microSD e due USB-C (PCB `V1695` / `127294G_Y1127_231016`). Non abbiamo trovato uno schema ufficiale, quindi l'assegnazione della camera e della SD viene da schede simili (Freenove ESP32-S3 WROOM CAM e il modello `ESP32S3_EYE` di `camera_pins.h` nell'esempio CameraWebServer di Espressif). Il firmware usa i pin dello slot microSD: se con una scheda inserita all'avvio stampa "microSD assente", la prima cosa da controllare è questa tabella. La posizione di ogni GPIO sull'header va letta dalla serigrafia della scheda.
 
 La Camera Module 3 del Pi non si può collegare qui: il suo cavo porta segnali MIPI CSI-2, che l'ESP32-S3 non ha.
 
@@ -131,25 +131,25 @@ La Camera Module 3 del Pi non si può collegare qui: il suo cavo porta segnali M
 | 1 | ALIVE (ingresso, pulldown) | dal Pi GPIO17 |
 | 2 | UART1 TX | verso Pi GPIO15 |
 | 3 | non usare | strapping (sorgente JTAG) |
-| 4 | camera SIOD (SCCB SDA) | da verificare |
-| 5 | camera SIOC (SCCB SCL) | da verificare |
-| 6 | camera VSYNC | da verificare |
-| 7 | camera HREF | da verificare |
-| 8 | camera Y4 | da verificare |
-| 9 | camera Y3 | da verificare |
-| 10 | camera Y5 | da verificare |
-| 11 | camera Y2 | da verificare |
-| 12 | camera Y6 | da verificare |
-| 13 | camera PCLK | da verificare |
+| 4 | connettore camera: SIOD (SCCB SDA) | non usare con il flat collegato; da verificare |
+| 5 | connettore camera: SIOC (SCCB SCL) | non usare con il flat collegato; da verificare |
+| 6 | connettore camera: VSYNC | non usare con il flat collegato; da verificare |
+| 7 | connettore camera: HREF | non usare con il flat collegato; da verificare |
+| 8 | connettore camera: Y4 | non usare con il flat collegato; da verificare |
+| 9 | connettore camera: Y3 | non usare con il flat collegato; da verificare |
+| 10 | connettore camera: Y5 | non usare con il flat collegato; da verificare |
+| 11 | connettore camera: Y2 | non usare con il flat collegato; da verificare |
+| 12 | connettore camera: Y6 | non usare con il flat collegato; da verificare |
+| 13 | connettore camera: PCLK | non usare con il flat collegato; da verificare |
 | 14 | libero | candidato per un'altra periferica |
-| 15 | camera XCLK | da verificare |
-| 16 | camera Y9 | da verificare |
-| 17 | camera Y8 | da verificare |
-| 18 | camera Y7 | da verificare |
+| 15 | connettore camera: XCLK | non usare con il flat collegato; da verificare |
+| 16 | connettore camera: Y9 | non usare con il flat collegato; da verificare |
+| 17 | connettore camera: Y8 | non usare con il flat collegato; da verificare |
+| 18 | connettore camera: Y7 | non usare con il flat collegato; da verificare |
 | 19, 20 | USB nativa D−, D+ | porta USB-C "USB" |
 | 21 | I2C SCL (BME280) | |
-| 35, 36, 37 | PSRAM octal | non usare: non sono neanche sull'header |
-| 38, 39, 40 | slot microSD (CMD, CLK, D0) | da verificare; liberi se non usiamo la SD |
+| 35, 36, 37 | PSRAM octal (non usata dal firmware) | non usare: non sono neanche sull'header |
+| 38, 39, 40 | slot microSD (CMD, CLK, D0) | bus SDMMC a 1 bit; da verificare. Non usarli per altro |
 | 41 | UART1 RX | dal Pi GPIO14 |
 | 42 | WAKE (uscita) | verso PC817 |
 | 43, 44 | UART0 TX, RX | convertitore USB-seriale: monitor e caricamento firmware |
