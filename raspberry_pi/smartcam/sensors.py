@@ -77,15 +77,12 @@ SENSORS = {
         "adc_device": 0,
         "adc_channel": 1,
         "adc_vref": 3.3,
-        # Il modulo MQ-4 va alimentato a 5 V e la sua uscita arriva a 5 V,
-        # mentre l'MCP3008 con VREF a 3,3 V legge al massimo 3,3 V. Tra AO e
-        # CH1 c'è un partitore: R_top in serie, R_bottom verso GND.
-        # Con 10 kΩ e 18 kΩ i 5 V diventano 5 * 18 / 28 = 3,21 V.
-        # Il codice moltiplica per (R_top + R_bottom) / R_bottom per salvare
-        # la tensione vera del sensore. Senza partitore: divider_r_top = 0.
+        # L'uscita del modulo MQ-4 può arrivare a 5 V, ma l'MCP3008 con VREF
+        # a 3,3 V accetta al massimo 3,3 V: adeguare il livello prima del
+        # collegamento. La tensione registrata è ricalcolata dalla configurazione.
         "divider_r_top": 10_000,
         "divider_r_bottom": 18_000,
-        # Anche DO è a 5 V: serve un secondo partitore uguale (10 kΩ + 18 kΩ).
+        # Anche DO è a 5 V: adeguare il livello al massimo di 3,3 V.
         "digital_pin": 23,
         # Livello di DO che significa "allarme". Sulla maggior parte dei
         # moduli MQ (comparatore LM393) DO va basso sopra la soglia, come per
@@ -142,9 +139,8 @@ def read_digital(pin: int, pull_up: bool | None = None) -> bool:
     """True se il pin è "attivo".
 
     Con pull_up=True gpiozero considera attivo il livello basso, con
-    pull_up=False il livello alto: non serve invertire a mano il valore.
-    pull_up=None lascia il pin senza resistenza interna (il modulo ne ha una
-    sua) e allora attivo = alto.
+    pull_up=False il livello alto. Se non specificato, il livello è
+    determinato dall'uscita del modulo.
     """
     from gpiozero import DigitalInputDevice
 

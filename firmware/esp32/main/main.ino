@@ -855,8 +855,7 @@ void ripristinaI2c() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, I2C_FREQUENZA_HZ);
 }
 
-// Con il pulldown interno (circa 45 kΩ) una linea collegata al modulo
-// alimentato legge HIGH, perché il pull-up da 10 kΩ del modulo è più forte.
+// Il modulo alimentato mantiene alte le linee SDA e SCL.
 void diagLineeI2c() {
   Wire.end();
   const int pin[] = {PIN_I2C_SDA, PIN_I2C_SCL};
