@@ -47,7 +47,7 @@ In entrambi i casi l'analisi delle immagini (rilevamento degli insetti o segment
 ```text
  ┌─────────────────────────────────────────────────────────────────────┐
  │  Box principale                                                     │
- │  ┌──────────────────┐  WAKE (GPIO42 → PC817 → J2)  ┌──────────────┐ │
+ │  ┌──────────────────┐  WAKE (GPIO42 → pad J2)      ┌──────────────┐ │
  │  │ ESP32-S3-CAM     │─────────────────────────────►│ Raspberry    │ │
  │  │ sempre acceso,   │◄──── ALIVE (Pi GPIO17) ──────│ Pi 5         │ │
  │  │ decider (ML),    │◄──── UART: comandi ──────────│ + Camera     │ │
@@ -86,7 +86,7 @@ Per riaccenderlo usiamo i pad J2, gli stessi contatti del pulsante di accensione
 
 | Linea | Direzione | A cosa serve |
 |---|---|---|
-| WAKE | ESP GPIO42 → PC817 → pad J2 | "preme" il pulsante di accensione con un impulso di 200 ms |
+| WAKE | ESP GPIO42 → pad J2 (diretto) | "preme" il pulsante di accensione portando il pad a massa per 200 ms |
 | ALIVE | Pi GPIO17 → ESP GPIO1 | alto mentre il Pi è acceso; torna basso quando l'arresto è finito |
 | UART TX | ESP GPIO2 → Pi GPIO15 (RXD) | risposte e misure dell'ESP |
 | UART RX | Pi GPIO14 (TXD) → ESP GPIO41 | comandi del Pi (`HELLO`, `GET`, `ACK`...) |
@@ -219,7 +219,7 @@ Da fare:
   git rm --cached "configurazioni_fisiche/pi5->esp32/.history" "configurazioni_fisiche/sensors/BME280/.history" .vscode/c_cpp_properties.json
   rm -r configurazioni_fisiche
   ```
-- [ ] Board di collegamento ESP–Pi (PC817, resistenze, connettori)
+- [ ] Board di collegamento ESP–Pi (resistenze, connettori)
 - [ ] Scegliere seconda fotocamera e ottica, prove al banco (pixel sul bersaglio)
 - [ ] Scegliere e collegare i sensori del Pi (modelli, ADC, connettori a tenuta), calibrare la sonda del suolo e il sensore di metano
 - [ ] Aggiornare insieme firmware dell'ESP e software del Pi: il protocollo del 30/11/2026 non è compatibile con quello di prima
@@ -244,7 +244,6 @@ Da fare:
 | Wake | l'impulso con cui l'ESP32 accende il Pi |
 | ALIVE | segnale dal GPIO17 del Pi all'ESP; dice solo che il pin è alto, non che Linux abbia finito il boot |
 | Pad J2 | i due contatti sulla scheda del Pi 5 collegati al pulsante di accensione |
-| PC817 | optoisolatore (LED + fototransistor nello stesso chip): l'ESP chiude J2 senza un collegamento elettrico diretto |
 | EEPROM | memoria del Pi 5 con la configurazione del bootloader, tra cui il comportamento in halt |
 | Forecaster | il modulo sull'ESP che prevede temperatura e umidità |
 | Decider | il modulo sull'ESP che decide se svegliare il Pi |

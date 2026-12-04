@@ -57,7 +57,7 @@
 // ===========================================================================
 
 // --- Collegamento con il Pi e BME280 ---
-constexpr int PIN_WAKE = 42;     // uscita: LED del PC817 che chiude i pad J2 del Pi
+constexpr int PIN_WAKE = 42;     // collegato direttamente al pad J2 di segnale del Pi (open-drain)
 constexpr int PIN_ALIVE = 1;     // ingresso: GPIO17 del Pi, alto quando il Pi è acceso
 constexpr int PIN_UART_TX = 2;   // ESP TX -> Pi GPIO15 (RXD)
 constexpr int PIN_UART_RX = 41;  // ESP RX <- Pi GPIO14 (TXD)
@@ -616,7 +616,10 @@ bool deciderValuta(const Misura &m) {
 // ===========================================================================
 // 5. COLLEGAMENTO CON IL PI
 //
-// WAKE  ESP -> PC817 -> pad J2: un impulso accende il Pi in halt.
+// WAKE  ESP GPIO42 -> pad J2 di segnale, collegamento diretto: portando il pad
+//       a massa per un attimo si "preme" il pulsante e il Pi in halt si accende.
+//       A riposo il pin è un ingresso (alta impedenza), così non spinge mai
+//       tensione nel Pi; durante l'impulso è un'uscita open-drain a livello basso.
 // ALIVE Pi GPIO17 -> ESP: alto mentre il Pi è acceso. Con POWER_OFF_ON_HALT=1
 //       torna basso quando l'arresto è finito.
 // UART  aperta solo con ALIVE alto. Il Pi fa le domande, l'ESP risponde:
@@ -644,6 +647,17 @@ static bool nessunWake = true;   // nessun wake dall'avvio: la pausa minima non 
 static bool aliveVecchio = false;
 static char riga[UART_RIGA_MAX];
 static size_t lunghezzaRiga = 0;
+
+// "Preme" (true) o rilascia (false) il pulsante di accensione del Pi sui pad J2.
+// Premuto: pin a massa. Rilasciato: ingresso, il pad resta al livello del Pi.
+void premiJ2(bool premuto) {
+  if (premuto) {
+    pinMode(PIN_WAKE, OUTPUT_OPEN_DRAIN);
+    digitalWrite(PIN_WAKE, LOW);
+  } else {
+    pinMode(PIN_WAKE, INPUT);
+  }
+}
 
 void inviaRiga(const char *testo) { uartPi.printf("%s*%04X\n", testo, crc16(testo)); }
 
@@ -770,7 +784,7 @@ bool linkRichiediWake(MotivoWake motivo, uint32_t seqMisura) {
     return false;
   }
   Serial.println("Impulso WAKE");
-  digitalWrite(PIN_WAKE, HIGH);
+  premiJ2(true);
   statoWake = StatoWake::IMPULSO;
   inizioWakeMs = adesso;
   inizioWakeOraMs = oraMs();
@@ -788,7 +802,7 @@ void aggiornaWake(bool alive) {
       break;
     case StatoWake::IMPULSO:
       if (trascorso >= WAKE_IMPULSO_MS) {
-        digitalWrite(PIN_WAKE, LOW);
+        premiJ2(false);
         statoWake = StatoWake::ATTESA_ALIVE;
       }
       break;
@@ -1002,8 +1016,7 @@ void setup() {
   Serial.begin(115200);
   delay(500);  // tempo per aprire il monitor
 
-  pinMode(PIN_WAKE, OUTPUT);
-  digitalWrite(PIN_WAKE, LOW);         // PC817 spento
+  premiJ2(false);                      // J2 rilasciato: pin in alta impedenza
   pinMode(PIN_ALIVE, INPUT_PULLDOWN);  // basso se il Pi è spento o scollegato
   pinMode(PIN_UART_TX, INPUT);         // TX non pilotato finché il Pi è spento
   do bootId = esp_random(); while (bootId == 0);

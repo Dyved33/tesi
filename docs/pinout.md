@@ -15,7 +15,7 @@ Per i GPIO usiamo sempre il numero del GPIO (numerazione BCM sul Pi), non il num
 
 | Segnale | Da | Componenti in mezzo | A |
 |---|---|---|---|
-| WAKE | ESP GPIO42 | 330 Ω → PC817 pin 1 (anodo); PC817 pin 2 (catodo) → GND ESP | PC817 pin 4 (collettore) → pad J2 di segnale, PC817 pin 3 (emettitore) → pad J2 di massa |
+| WAKE | ESP GPIO42 | nessuno (collegamento diretto) | pad J2 di segnale; il pad J2 di massa è la massa comune |
 | ALIVE | Pi GPIO17 (pin 11) | 1 kΩ in serie (contro il back-powering, vedi sotto); 10 kΩ verso GND lato ESP | ESP GPIO1 |
 | UART Pi → ESP | Pi GPIO14 TXD (pin 8) | 1 kΩ in serie | ESP GPIO41 (RX) |
 | UART ESP → Pi | ESP GPIO2 (TX) | 1 kΩ in serie | Pi GPIO15 RXD (pin 10) |
@@ -104,7 +104,7 @@ Altri connettori del Pi 5 che usiamo:
 
 | Connettore | Uso |
 |---|---|
-| J2 (due pad vicino al connettore della batteria RTC) | pulsante di accensione, chiuso dal PC817 |
+| J2 (due pad vicino al connettore della batteria RTC) | pulsante di accensione, portato a massa dal GPIO42 dell'ESP |
 | BAT (J5) | batteria dell'RTC: senza, dopo un'interruzione di corrente l'ora è sbagliata finché non c'è rete |
 | CAM/DISP 0 | Camera Module 3 (`--camera 0`) |
 | CAM/DISP 1 | seconda camera, quando la sceglieremo (`--camera 1`) |
@@ -151,7 +151,7 @@ La Camera Module 3 del Pi non si può collegare qui: il suo cavo porta segnali M
 | 35, 36, 37 | PSRAM octal (non usata dal firmware) | non usare: non sono neanche sull'header |
 | 38, 39, 40 | slot microSD (CMD, CLK, D0) | bus SDMMC a 1 bit; da verificare. Non usarli per altro |
 | 41 | UART1 RX | dal Pi GPIO14 |
-| 42 | WAKE (uscita) | verso PC817 |
+| 42 | WAKE (open-drain) | verso il pad J2 di segnale; a riposo è un ingresso |
 | 43, 44 | UART0 TX, RX | convertitore USB-seriale: monitor e caricamento firmware |
 | 45 | non usare | strapping (tensione della flash) |
 | 46 | non usare | strapping (log della ROM) |
@@ -160,13 +160,12 @@ La Camera Module 3 del Pi non si può collegare qui: il suo cavo porta segnali M
 
 Alimentazione: 5 V dalla USB-C "COM" (quella del convertitore USB-seriale), che usiamo anche per il monitor. Il 3V3 della scheda alimenta il BME280.
 
-## 4. PC817
+## 4. WAKE sui pad J2
 
-| Pin | Nome | Collegamento |
-|---|---|---|
-| 1 | anodo LED | ESP GPIO42 tramite 330 Ω |
-| 2 | catodo LED | GND dell'ESP |
-| 3 | emettitore | pad J2 di massa |
-| 4 | collettore | pad J2 di segnale |
+GPIO42 è collegato direttamente al pad J2 di segnale, senza componenti in mezzo. Il pad J2 di massa è la massa comune tra Pi ed ESP.
 
-Con 330 Ω la corrente nel LED è circa (3,3 − 1,2) V / 330 Ω ≈ 6 mA. Lo schema KiCad in `hardware/pi5->esp32/` usa ancora un connettore ESP generico e non i GPIO di questa tabella: va aggiornato.
+Il firmware usa il pin come un pulsante verso massa: a riposo è un ingresso (alta impedenza) e il pad resta al livello che gli dà il Pi; per l'impulso diventa un'uscita open-drain a livello basso per 200 ms. Il pin non viene mai portato alto, così l'ESP non spinge tensione nel Pi.
+
+Per lo stesso motivo su GPIO42 non va messa una resistenza verso GND: terrebbe J2 sempre premuto.
+
+Lo schema KiCad in `hardware/pi5->esp32/` usa ancora un connettore ESP generico e i vecchi componenti del circuito di wake, non i collegamenti di questa tabella: va aggiornato.

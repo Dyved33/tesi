@@ -9,7 +9,7 @@ ESP32-S3-CAM (sempre acceso)               Raspberry Pi 5 (acceso solo quando se
 
 BME280 ──I2C──► misura ogni minuto
                 → flash (+ microSD)
-                → decider ── WAKE (PC817 → J2) ──► il Pi si accende
+                → decider ── WAKE (GPIO42 → J2) ──► il Pi si accende
 ALIVE ◄────────────── GPIO17 alto ─────────  systemd lancia capture_rpi.sh --oneshot
                                              1. foto con rpicam-still
 UART ◄─── HELLO / TIME / GET / ACK ──────── 2. esp_link scarica le misure e i wake
