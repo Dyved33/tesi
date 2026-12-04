@@ -72,7 +72,7 @@ SIDECAR_HEADER = [
     "esp_sync_at_utc", "esp_received", "esp_remaining", "esp_lost", "esp_error",
     # ultima lettura dei sensori del Pi (stesse colonne di sensors.csv)
     *sensors.SENSORS_HEADER,
-    # errori dello scatto o del salvataggio
+    # errori dello scatto (il CSV si scrive anche se la foto manca)
     "errors",
 ]
 
@@ -222,10 +222,16 @@ def sha256_of(path: Path) -> str:
 def take_photo(settings: dict) -> dict:
     """Fa uno scatto. Restituisce le colonne del CSV relative alla foto.
 
-    Se lo scatto fallisce ``image_file`` resta vuoto e il motivo è in ``errors``.
+    Se lo scatto fallisce ``image_file`` resta vuoto e il motivo è in
+    ``errors``: il CSV viene scritto lo stesso, con il nome che avrebbe avuto
+    la foto, così il fallimento resta nei dati. ``_path`` (non è una colonna)
+    è il percorso della foto, anche se non è stata scritta.
     """
     captured_at = utc_now()
-    row = {"captured_at_utc": iso(captured_at), "pi_clock_synced": clock_synced(), **settings}
+    output = image_path(captured_at, settings["camera_index"])
+    output.parent.mkdir(parents=True, exist_ok=True)
+    row = {"captured_at_utc": iso(captured_at), "pi_clock_synced": clock_synced(), **settings,
+           "_path": output}
 
     # Su Bookworm il comando si chiama rpicam-still; sui sistemi più vecchi
     # esiste solo libcamera-still, che accetta le stesse opzioni.
@@ -235,8 +241,6 @@ def take_photo(settings: dict) -> dict:
         logger.error(row["errors"])
         return row
 
-    output = image_path(captured_at, settings["camera_index"])
-    output.parent.mkdir(parents=True, exist_ok=True)
     cmd = build_command(camera_cmd, settings, output)
     logger.info("Scatto: %s", " ".join(cmd))
     try:
@@ -315,12 +319,12 @@ def sync_esp(enabled: bool, dest: Path | None = None) -> dict | None:
 
 def save_sidecar(photo: dict, esp: dict | None, sensor_row: dict | None, mode: str,
                  wake: dict | None = None) -> None:
-    if not photo.get("image_file"):
-        return  # niente foto, niente CSV: l'errore è già nel log
+    # Il CSV si scrive anche se lo scatto è fallito: image_file vuoto e il
+    # motivo in errors. Le chiavi che non sono colonne (_path) vengono ignorate.
     row = {"mode": mode, "pi_boot_id": pi_boot_id(), **photo, **esp_columns(esp, wake)}
     if sensor_row:
         row.update(sensor_row)
-    path = write_sidecar(config.IMAGE_DIR / photo["image_file"], SIDECAR_HEADER, row)
+    path = write_sidecar(photo["_path"], SIDECAR_HEADER, row)
     logger.info("Metadati salvati: %s", path)
 
 

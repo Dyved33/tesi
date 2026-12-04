@@ -68,6 +68,9 @@ WAKES_HEADER = _COMMON + [
 
 # Un'ora prima di questa vuol dire che l'orologio del Pi non è sincronizzato
 # (né rete né batteria dell'RTC): in quel caso non la mandiamo all'ESP.
+# È solo un controllo grossolano: Raspberry Pi OS (fake-hwclock) all'avvio
+# rimette l'ora dell'ultimo spegnimento, quindi un'ora sbagliata ma
+# successiva al 2026 passa. Per sapere se fidarsi c'è pi_clock_synced.
 MIN_VALID_EPOCH = 1767225600  # 2026-01-01
 
 PAGE_SIZE = 500      # record per GET: circa 3 s di trasmissione
@@ -202,9 +205,16 @@ def _read_page(ser, store_id: str) -> tuple[list[dict], int | None, bool, bool]:
     while True:
         raw = ser.readline().decode("ascii", errors="replace")
         if not raw:
-            raise EspError("timeout durante GET")
+            if not records and not broken:
+                raise EspError("timeout durante GET")
+            # L'ESP ha smesso di mandare righe ma END non è arrivato (o è
+            # arrivato rovinato): non sappiamo se manca qualcosa, quindi non
+            # confermiamo niente e la pagina verrà richiesta. I record arrivati
+            # si salvano comunque: i doppioni si scartano con (archivio, seq).
+            logger.warning("END non ricevuto: la pagina verrà richiesta di nuovo")
+            return records, None, True, True
         fields = parse_line(raw)
-        if fields is not None and fields[0] == "END":
+        if fields is not None and fields[0] == "END" and len(fields) == 4:
             break
         try:
             record = parse_record(fields, store_id, utc_now()) if fields else None

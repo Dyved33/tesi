@@ -57,7 +57,7 @@ L'utente che esegue gli script deve poter usare seriali, GPIO e SPI:
 sudo usermod -aG dialout,gpio,spi,video rpi5-03
 ```
 
-Il timestamp delle misure dell'ESP è calcolato con l'orologio del Pi, quindi l'ora del Pi deve essere giusta. In campo senza rete serve la batteria dell'RTC sul connettore BAT del Pi 5. Si controlla con `timedatectl`. Se l'ora è prima del 2026 il Pi non la manda all'ESP (lo scrive nel log). In ogni CSV c'è anche una colonna (`pi_clock_synced` o `sensors_clock_synced`) che dice se in quel momento l'orologio era stato sincronizzato con NTP: così dopo si possono riconoscere i dati con l'ora non verificata.
+Il timestamp delle misure dell'ESP è calcolato con l'orologio del Pi, quindi l'ora del Pi deve essere giusta. In campo senza rete serve la batteria dell'RTC sul connettore BAT del Pi 5. Si controlla con `timedatectl`. Se l'ora è prima del 2026 il Pi non la manda all'ESP (lo scrive nel log). È un controllo grossolano: Raspberry Pi OS all'avvio rimette l'ora dell'ultimo spegnimento (fake-hwclock), quindi un'ora sbagliata ma successiva al 2026 passa. In ogni CSV c'è anche una colonna (`pi_clock_synced` o `sensors_clock_synced`) che dice se in quel momento l'orologio era stato sincronizzato con NTP: così dopo si possono riconoscere i dati con l'ora non verificata.
 
 Il Pi nell'app selettiva si spegne da solo a fine ciclo, quindi per leggere i log di un ciclo bisogna guardare l'avvio precedente. Per farlo il journal deve essere persistente:
 
@@ -91,7 +91,7 @@ bash raspberry_pi/capture_rpi.sh --oneshot            # foto + ESP + sensori
 bash raspberry_pi/capture_rpi.sh --oneshot --no-esp   # se l'ESP non è collegato
 ```
 
-I file finiscono in `raspberry_pi/data/` ([dati-csv.md](dati-csv.md)). L'exit code è 1 se foto, ESP o uno dei sensori non hanno funzionato; il motivo è nel log e nelle colonne `*_error*` dei CSV.
+I file finiscono in `raspberry_pi/data/` ([dati-csv.md](dati-csv.md)). L'exit code è 1 se foto, ESP o uno dei sensori non hanno funzionato; il motivo è nel log e nelle colonne `errors`, `esp_error` e `sensors_errors` del CSV della foto (che viene scritto anche se lo scatto è fallito).
 
 Modalità continuativa (foto ogni `CAPTURE_INTERVAL` secondi, sensori ed ESP ogni `SENSOR_INTERVAL`, dentro la fascia `DAILY_WINDOW_*`):
 
@@ -220,7 +220,7 @@ Da verificare prima di collegarlo al Pi:
 - che GPIO42 non vada a livello basso durante il reset dell'ESP, altrimenti ogni reset dell'ESP accende (o spegne) il Pi (prova 5);
 - che non ci sia back-powering tra le schede quando una delle due è spenta: ALIVE e la linea Pi TXD → ESP GPIO41 possono alimentare l'ESP spento attraverso i diodi di protezione, e la TX dell'ESP può alimentare il Pi in halt. Per questo ci sono le resistenze da 1 kΩ in serie e il firmware tiene la TX come ingresso finché ALIVE è basso. Si misura con la prova 8 della sezione 4.
 
-Lo schema KiCad in [`hardware/pi5->esp32/`](../hardware/pi5-%3Eesp32/circuito.png) ha ancora un connettore ESP generico e non ha la resistenza da 1 kΩ su ALIVE né le due linee UART: va aggiornato ai collegamenti di [pinout.md](pinout.md) (è nella lista "Da fare" del README).
+Lo schema KiCad in [`hardware/pi5->esp32/`](../hardware/pi5-%3Eesp32/) ha i collegamenti di [pinout.md](pinout.md), resistenze comprese (aggiornato il 04/12/2026). L'immagine `circuito.png` va ancora riesportata da KiCad (è nella lista "Da fare" del README).
 
 ---
 

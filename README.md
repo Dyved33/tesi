@@ -177,7 +177,7 @@ All'inizio useremo il Wi-Fi del laboratorio, poi un modem 4G. Acquisizione e sal
 | `raspberry_pi/smartcam/` | package Python: scatto, scambio con l'ESP, sensori, GPS, CSV |
 | `raspberry_pi/capture_rpi.sh` | avvio dello scatto (a mano o da systemd) |
 | `raspberry_pi/systemd/` | unità systemd e modello delle variabili d'ambiente |
-| `hardware/` | schemi KiCad: collegamento Pi–ESP e sensore BME280 (da aggiornare ai pin attuali) |
+| `hardware/` | schemi KiCad: collegamento Pi–ESP e sensore BME280, con i collegamenti di [pinout.md](docs/pinout.md) |
 
 Per provare il software del Pi (dalla root del repository):
 
@@ -211,14 +211,8 @@ Da fare:
 - [ ] Fare le [prove al banco](docs/setup-risveglio.md#4-prove-al-banco): oggi firmware e software del Pi sono provati solo su PC
 - [ ] Far rispondere il BME280 (lo scan I2C non lo trova, vedi [setup-risveglio.md §2.4](docs/setup-risveglio.md#24-il-bme280-non-viene-trovato))
 - [ ] Collegare la linea Pi GPIO14 → ESP GPIO41 e provare la UART sulle schede
-- [ ] Aggiornare gli schemi KiCad: `hardware/pi5->esp32/` ha un connettore ESP generico e mancano la resistenza da 1 kΩ su ALIVE e le due linee UART; `hardware/sensors/BME280/` ha ancora i GPIO21/22 di una vecchia scheda. I pin giusti sono in [pinout.md](docs/pinout.md)
+- [ ] Aprire in KiCad i due schemi corretti il 04/12/2026, lanciare l'ERC e riesportare le immagini (`hardware/pi5->esp32/circuito.png`, `hardware/sensors/BME280/output.png`), che mostrano ancora i collegamenti vecchi
 - [ ] Montare la batteria dell'RTC del Pi, per avere l'ora giusta in campo anche senza rete
-- [ ] Togliere dal repository due cartelle registrate per sbaglio come submodule (senza `.gitmodules`) e un file di VS Code che è nel `.gitignore` ma era stato aggiunto prima della regola:
-
-  ```bash
-  git rm --cached "configurazioni_fisiche/pi5->esp32/.history" "configurazioni_fisiche/sensors/BME280/.history" .vscode/c_cpp_properties.json
-  rm -r configurazioni_fisiche
-  ```
 - [ ] Board di collegamento ESP–Pi (resistenze, connettori)
 - [ ] Scegliere seconda fotocamera e ottica, prove al banco (pixel sul bersaglio)
 - [ ] Scegliere e collegare i sensori del Pi (modelli, ADC, connettori a tenuta), calibrare la sonda del suolo e il sensore di metano
@@ -226,8 +220,8 @@ Da fare:
 - [ ] Al primo caricamento del firmware, controllare che compili con Arduino IDE, che venga usato `partitions.csv` e che all'avvio compaia "Memoria: flash ok" ([setup-risveglio.md §2.2](docs/setup-risveglio.md#22-caricare-il-firmware-arduino-ide) e prova 4)
 - [ ] Prevedere un backup dei dati del Pi: dopo l'ACK l'ESP cancella le misure da flash e microSD, quindi l'unica copia è quella sul Pi
 - [ ] Se si toglie la microSD dopo che la flash si è riempita, recuperare a mano le misure che erano solo lì: non arrivano al Pi ma restano sulla scheda, nella cartella `bme_<archivio>` ([protocollo-uart.md](docs/protocollo-uart.md#recuperare-le-misure-da-una-microsd))
-- [ ] Aggiornare `hardware/sensors/BME280/GY-BME280.md`: indica ancora SCL su GPIO48 (ora è 21) e il vecchio percorso del firmware
 - [ ] Verificare al banco i pin dello slot microSD e misurare il consumo dell'ESP con e senza SD
+- [ ] Verificare se sulla nostra scheda il GPIO2 (TX verso il Pi) pilota anche un LED, come sulla Freenove: con la UART aperta resterebbe acceso ([pinout.md](docs/pinout.md#3-esp32-s3-cam))
 - [ ] Firmware: forecaster e decider (machine learning) dentro `deciderValuta()`
 - [ ] CAD del box e delle custodie, stampa 3D, prove di tenuta all'acqua
 - [ ] Modelli di visione sul Pi, valutati su dati separati da quelli di sviluppo

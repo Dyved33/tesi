@@ -60,7 +60,7 @@ Attenzione: molti moduli venduti come "GY-BME280" montano in realtà un BMP280, 
 | Metano (MQ-4) | VCC / GND / AO | 5V (pin 4) / GND (pin 14) / MCP3008 CH1 | il riscaldatore vuole 5 V e l'uscita arriva a 5 V: partitore prima del CH1, vedi sotto |
 | Sensore acqua | contatto | GPIO27 (pin 13) e GND (pin 25) | pull-up interno, bagnato = livello basso |
 | Suolo, uscita digitale (alternativa) | DO | GPIO22 (pin 15) | usata solo con `interface: "digital"` |
-| Metano, uscita digitale (alternativa) | DO | GPIO23 (pin 16) | anche DO è a 5 V: stesso partitore |
+| Metano, uscita digitale (alternativa) | DO | GPIO23 (pin 16) | anche DO è a 5 V: serve un secondo partitore uguale (10 kΩ + 18 kΩ) |
 
 Partitore del metano. L'MCP3008 con VREF a 3,3 V non deve vedere più di 3,3 V, mentre l'uscita del modulo MQ-4 arriva a 5 V:
 
@@ -129,7 +129,7 @@ La Camera Module 3 del Pi non si può collegare qui: il suo cavo porta segnali M
 |---|---|---|
 | 0 | pulsante BOOT | strapping: basso all'avvio = modalità download |
 | 1 | ALIVE (ingresso, pulldown) | dal Pi GPIO17 |
-| 2 | UART1 TX | verso Pi GPIO15 |
+| 2 | UART1 TX | verso Pi GPIO15. Sulla Freenove il GPIO2 pilota anche un LED di bordo (`esp32.png`): da verificare sulla nostra scheda, perché con la UART aperta la linea a riposo è alta e il LED resterebbe acceso |
 | 3 | non usare | strapping (sorgente JTAG) |
 | 4 | connettore camera: SIOD (SCCB SDA) | non usare con il flat collegato; da verificare |
 | 5 | connettore camera: SIOC (SCCB SCL) | non usare con il flat collegato; da verificare |
@@ -148,7 +148,7 @@ La Camera Module 3 del Pi non si può collegare qui: il suo cavo porta segnali M
 | 18 | connettore camera: Y7 | non usare con il flat collegato; da verificare |
 | 19, 20 | USB nativa D−, D+ | porta USB-C "USB" |
 | 21 | I2C SCL (BME280) | |
-| 35, 36, 37 | PSRAM octal (non usata dal firmware) | non usare: non sono neanche sull'header |
+| 35, 36, 37 | PSRAM octal (non usata dal firmware) | non usare: sono sull'header (`esp32.png`) ma nel modulo N16R8 sono collegati alla PSRAM |
 | 38, 39, 40 | slot microSD (CMD, CLK, D0) | bus SDMMC a 1 bit; da verificare. Non usarli per altro |
 | 41 | UART1 RX | dal Pi GPIO14 |
 | 42 | WAKE (open-drain) | verso il pad J2 di segnale; a riposo è un ingresso |
@@ -168,4 +168,4 @@ Il firmware usa il pin come un pulsante verso massa: a riposo è un ingresso (al
 
 Per lo stesso motivo su GPIO42 non va messa una resistenza verso GND: terrebbe J2 sempre premuto.
 
-Lo schema KiCad in `hardware/pi5->esp32/` usa ancora un connettore ESP generico e i vecchi componenti del circuito di wake, non i collegamenti di questa tabella: va aggiornato.
+Lo schema KiCad in `hardware/pi5->esp32/` ha i collegamenti di questa pagina (aggiornato il 04/12/2026: R2 10 kΩ verso GND su ALIVE, R3-R5 da 1 kΩ in serie su ALIVE e UART, nessuna resistenza su WAKE). I numeri dei pin del Pi nello schema sono quelli fisici dell'header. L'immagine `circuito.png` va ancora riesportata da KiCad.

@@ -95,8 +95,9 @@ def append_rows(path: Path, header: list[str], rows: Iterable[dict]) -> int:
         old_header = None
 
     with open(path, "a", newline="") as f:
-        # extrasaction="raise": una chiave che non è nell'intestazione è un
-        # errore di programmazione e vogliamo accorgercene subito.
+        # Si scrivono solo le colonne dell'intestazione: le chiavi in più del
+        # dizionario (per esempio "kind" o "_path") vengono ignorate, quelle
+        # mancanti diventano campi vuoti.
         writer = csv.DictWriter(f, fieldnames=header, extrasaction="raise")
         if old_header is None:
             writer.writeheader()

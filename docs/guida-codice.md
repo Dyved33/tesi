@@ -133,7 +133,7 @@ Con `--oneshot` (app selettiva) fa, in quest'ordine:
 1. la foto, per prima perché è il motivo per cui il Pi è stato acceso;
 2. lo scambio con l'ESP (`esp_link.sync()`);
 3. la lettura dei sensori (`sensors.read_and_save()`);
-4. il CSV accanto alla foto, con impostazioni di scatto, `sha256` del file, ultima misura del BME280, nome del CSV con tutte le misure ricevute, wake che ha acceso il Pi con la misura che l'ha causato, esito dello scambio con l'ESP e lettura dei sensori.
+4. il CSV accanto alla foto (scritto anche se lo scatto è fallito, con il motivo in `errors`), con impostazioni di scatto, `sha256` del file, ultima misura del BME280, nome del CSV con tutte le misure ricevute, wake che ha acceso il Pi con la misura che l'ha causato, esito dello scambio con l'ESP e lettura dei sensori.
 
 Senza `--oneshot` (app continuativa) ripete i passi 2-3 ogni `--sensor-interval` secondi e 1-4 ogni `--interval` secondi, solo dentro la fascia `DAILY_WINDOW_START`-`DAILY_WINDOW_END`. Le scadenze avanzano di un periodo fisso sul tempo monotono, quindi la durata dello scatto non fa slittare la cadenza.
 
@@ -141,7 +141,7 @@ Lo scatto lancia `rpicam-still` con un timeout, così una camera bloccata non bl
 
 ### `smartcam/esp_link.py`
 
-Implementa il lato Pi del [protocollo UART](protocollo-uart.md). `sync()` manda `HELLO` e `TIME`, poi chiede i record a pagine con `GET`. Di ogni pagina scrive le misure in un CSV dentro `data/bme280/` e i wake in `data/wakes.csv`, solo quelli non ancora presenti (controllando la coppia archivio/seq negli ultimi file), e solo dopo che i file sono su disco manda `ACK`. Se una riga arriva corrotta l'ACK si ferma al record prima e il resto viene richiesto. Dopo `ESP_SYNC_BUDGET` secondi smette e il resto arriva la volta dopo. `latest_measurement()` dà l'ultima misura, `wake_of_this_boot()` il wake che ha acceso il Pi, scartando quelli troppo vecchi rispetto all'avvio di Linux. Gli errori non generano eccezioni: finiscono nel campo `error` del risultato e poi nel CSV della foto.
+Implementa il lato Pi del [protocollo UART](protocollo-uart.md). `sync()` manda `HELLO` e `TIME`, poi chiede i record a pagine con `GET`. Di ogni pagina scrive le misure in un CSV dentro `data/bme280/` e i wake in `data/wakes.csv`, solo quelli non ancora presenti (controllando la coppia archivio/seq negli ultimi file), e solo dopo che i file sono su disco manda `ACK`. Se una riga arriva corrotta l'ACK si ferma al record prima e il resto viene richiesto; se manca o è rovinata la riga `END` la pagina non viene confermata e si richiede. Dopo `ESP_SYNC_BUDGET` secondi smette e il resto arriva la volta dopo. `latest_measurement()` dà l'ultima misura, `wake_of_this_boot()` il wake che ha acceso il Pi, scartando quelli troppo vecchi rispetto all'avvio di Linux. Gli errori non generano eccezioni: finiscono nel campo `error` del risultato e poi nel CSV della foto.
 
 ### `smartcam/sensors.py`
 
@@ -152,6 +152,7 @@ Legge una volta tutti i sensori configurati nel dizionario `SENSORS` e aggiunge 
 - sono state tolte le varianti con RPi.GPIO, che sul Pi 5 non funziona;
 - la percentuale di umidità del suolo si calcola solo dopo aver inserito le due tensioni di calibrazione (`volt_dry`, `volt_wet`), e funziona sia per le sonde in cui la tensione sale con l'acqua sia per quelle in cui scende;
 - per il metano salviamo la tensione: i ppm richiedono la calibrazione in aria pulita. Il modulo MQ-4 esce a 5 V, quindi tra sensore e MCP3008 c'è un partitore (10 kΩ + 18 kΩ, valori in `SENSORS`) e il codice riporta la lettura alla tensione vera del sensore;
+- l'uscita digitale del metano (`digital_alarm_level`) è attiva bassa come quella del suolo, perché così fanno quasi tutti i moduli MQ: da verificare sul modulo vero;
 - `python -m smartcam.sensors --calibra-suolo` stampa la media di 10 letture della sonda del suolo: serve a trovare `volt_dry` e `volt_wet` (prova 16 in [setup-risveglio.md](setup-risveglio.md#c-sensori-del-pi)).
 
 Pin, canali e porte sono quelli di [pinout.md](pinout.md), ma i modelli dei sensori non sono ancora stati scelti.

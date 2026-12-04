@@ -85,8 +85,12 @@ SENSORS = {
         # la tensione vera del sensore. Senza partitore: divider_r_top = 0.
         "divider_r_top": 10_000,
         "divider_r_bottom": 18_000,
-        "digital_pin": 23,             # anche DO è a 5 V: stesso partitore
-        "digital_alarm_level": True,   # livello di DO che significa "allarme"
+        # Anche DO è a 5 V: serve un secondo partitore uguale (10 kΩ + 18 kΩ).
+        "digital_pin": 23,
+        # Livello di DO che significa "allarme". Sulla maggior parte dei
+        # moduli MQ (comparatore LM393) DO va basso sopra la soglia, come per
+        # il suolo: da verificare sul modulo che compreremo.
+        "digital_alarm_level": False,
     },
 }
 

@@ -14,3 +14,6 @@ raspberry_pi/data/
 
 # cronologia locale di VS Code (estensione Local History)
 .history/
+
+# stato dell'interfaccia di Obsidian (cambia a ogni apertura)
+.obsidian/workspace.json

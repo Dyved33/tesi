@@ -2,6 +2,26 @@
 
 Qui teniamo traccia di cosa cambiamo nel repository a ogni revisione e perché. La revisione più recente sta in alto.
 
+## 04/12/2026: controllo di coerenza, schemi elettrici corretti
+
+### Schemi KiCad
+
+- `hardware/pi5->esp32/`: la resistenza da 10 kΩ era tra WAKE (GPIO42/J2) e GND, cioè proprio dove non deve stare perché terrebbe J2 premuto. Spostata su ALIVE, verso GND lato ESP. Aggiunte le tre resistenze da 1 kΩ in serie su ALIVE e sulle due linee UART (R3-R5). L'ESP ora è `U1` e i numeri dei pin del Pi sono quelli fisici dell'header (prima erano numerati in senso antiorario, quindi GPIO17 risultava il pin 6 invece dell'11).
+- `hardware/sensors/BME280/`: SCL era collegato a GPIO47 e SDA a GPIO48. Ora SDA va a GPIO47 e SCL a GPIO21, come nel firmware. Collegato al 3,3 V il pin VDDIO, che era scollegato.
+- Riscritti `pi5->esp32.md` (diceva di collegare J2 al GPIO1, che è ALIVE) e `GY-BME280.md` (SCL sul GPIO48 e vecchio percorso del firmware).
+- Le immagini `circuito.png` e `output.png` vanno riesportate da KiCad.
+
+### Codice
+
+- Il CSV della foto si scrive anche quando lo scatto fallisce, con `image_file` vuoto e il motivo in `errors`. Prima la colonna `errors` restava sempre vuota.
+- `esp_link`: se la riga `END` arriva rovinata o non arriva, la pagina non viene confermata e si richiede, invece di interrompere tutto lo scambio.
+- `sensors.py`: uscita digitale del metano attiva bassa, come su quasi tutti i moduli MQ (da verificare).
+
+### Documentazione e repository
+
+- Allineati README, pinout, configurazione, dati e protocollo allo stato attuale (GPIO35-37 sull'header, LED sul GPIO2 da verificare, secondo partitore per DO del metano, limite del controllo dell'ora con fake-hwclock).
+- `.obsidian/workspace.json` tolto dal repository e aggiunto al `.gitignore`; tolta la cartella vuota `static/`.
+
 ## 30/11/2026: wake deciso dalle misure, memoria su flash e microSD
 
 Avevamo frainteso il procedimento: non è una camera a rilevare l'evento che accende il Pi. L'ESP riceve i dati del BME280 e, quando il machine learning (da fare) riconosce certi valori, sveglia il Pi, che scatta la foto e salva i metadati. In più l'ESP deve conservare tutte le misure e mandarle al Pi al risveglio, non tenerle solo in RAM.
@@ -45,7 +65,7 @@ Abbiamo chiuso tutte le voci rimaste aperte e tolto `issues.md`. Le cose che si 
 - Livello di WAKE durante il reset dell'ESP (prova 5).
 - Back-powering tra le schede attraverso ALIVE e UART (prova 8).
 - BME280 che non risponde e controllo BME280/BMP280 (prova 3).
-- Camera e taratura del movimento, consumi (prove 4, 18, 19).
+- Camera e taratura del movimento, consumi (allora prove 4, 18, 19; il movimento è stato tolto il 30/11 e oggi i consumi sono la prova 19).
 - Sensore acqua, calibrazione del suolo e partitore del metano (prove 15-17).
 
 ### Spostato nella lista "Da fare" del README
@@ -55,7 +75,7 @@ Abbiamo chiuso tutte le voci rimaste aperte e tolto `issues.md`. Le cose che si 
 
 ### Da fare a mano con git
 
-- Togliere dal repository le due cartelle `configurazioni_fisiche/*/.history`, registrate per sbaglio come submodule senza `.gitmodules`, e `.vscode/c_cpp_properties.json`, che è nel `.gitignore` ma era stato aggiunto prima della regola. I comandi sono nella sezione "Da fare" del README.
+- Togliere dal repository le due cartelle `configurazioni_fisiche/*/.history`, registrate per sbaglio come submodule senza `.gitmodules`, e `.vscode/c_cpp_properties.json`, che è nel `.gitignore` ma era stato aggiunto prima della regola. Fatto il 04/12/2026 (commit `54df94c`).
 
 ## 27/11/2026: firmware in un file, raccolta dati completa, documentazione
 

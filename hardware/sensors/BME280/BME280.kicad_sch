@@ -153,14 +153,14 @@
 				(pin passive line
 					(at 5.08 -2.54 180)
 					(length 3.81)
-					(name "SDA"
+					(name "SCL"
 						(effects
 							(font
 								(size 1.27 1.27)
 							)
 						)
 					)
-					(number "GPIO_47"
+					(number "GPIO_21"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -171,14 +171,14 @@
 				(pin passive line
 					(at 5.08 0 180)
 					(length 3.81)
-					(name "SCL"
+					(name "SDA"
 						(effects
 							(font
 								(size 1.27 1.27)
 							)
 						)
 					)
-					(number "GPIO_48"
+					(number "GPIO_47"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -382,7 +382,6 @@
 				(pin power_in line
 					(at -2.54 15.24 270)
 					(length 5.08)
-					(hide yes)
 					(name "VDDIO"
 						(effects
 							(font
@@ -401,7 +400,6 @@
 				(pin power_in line
 					(at 2.54 -15.24 90)
 					(length 5.08)
-					(hide yes)
 					(name "GND"
 						(effects
 							(font
@@ -710,6 +708,16 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "9f3a1cfb-f88c-4b23-ba9b-9547a73c4b3a")
+	)
+	(wire
+		(pts
+			(xy 135.89 86.36) (xy 140.97 86.36)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "2f2e44d0-c522-43f1-9e64-455d524910ff")
 	)
 	(wire
 		(pts
@@ -1043,10 +1051,10 @@
 				)
 			)
 		)
-		(pin "GPIO_48"
+		(pin "GPIO_47"
 			(uuid "776d93c7-6fd3-42ce-a6d1-e12c3c258dbf")
 		)
-		(pin "GPIO_47"
+		(pin "GPIO_21"
 			(uuid "3cb659b5-2e44-4679-8b30-102eff712459")
 		)
 		(instances

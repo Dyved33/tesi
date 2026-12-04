@@ -1,6 +1,6 @@
 # Dati raccolti sul Pi
 
-Tutto quello che il Pi raccoglie finisce in file CSV sotto `raspberry_pi/data/` (o nella cartella indicata da `SMARTCAM_DATA_DIR`). Abbiamo scelto il CSV invece di un database perché:
+Tutto quello che il Pi raccoglie finisce in file CSV sotto `raspberry_pi/data/` (o nella cartella indicata da `SMARTCAM_DATA_DIR`). Il piano parla di un database: abbiamo scelto il CSV (scelta da confermare con il relatore) perché:
 
 - ogni foto si porta dietro i suoi metadati in un file accanto, quindi copiare una cartella sul server basta a non perdere niente;
 - si apre con pandas, R o LibreOffice senza esportare;
@@ -22,7 +22,7 @@ data/
     └── 20261127T164953_811Z_cam0.csv       metadati di quella foto (una riga)
 ```
 
-Il nome della foto è l'ora dello scatto in UTC con i millisecondi, più l'indice della camera. Due scatti nello stesso secondo non si sovrascrivono.
+Il nome della foto è l'ora dello scatto in UTC con i millisecondi, più l'indice della camera. Due scatti nello stesso secondo non si sovrascrivono. Se lo scatto fallisce il CSV viene scritto lo stesso, senza il JPG accanto: `image_file` è vuoto e il motivo è in `errors`.
 
 Convenzioni comuni a tutti i file:
 
@@ -97,14 +97,14 @@ Una sola riga, con intestazione. Contiene tutto quello che serve a usare la foto
 
 | Gruppo | Colonne | Note |
 |---|---|---|
-| foto | `image_file`, `captured_at_utc`, `pi_clock_synced`, `mode`, `pi_boot_id`, `camera_index`, `size_bytes`, `sha256` | `mode` è `selective` o `continuous`; `pi_boot_id` raggruppa i dati dello stesso avvio del Pi; `sha256` serve a controllare la copia sul server |
+| foto | `image_file` (vuoto se lo scatto è fallito), `captured_at_utc`, `pi_clock_synced`, `mode`, `pi_boot_id`, `camera_index`, `size_bytes`, `sha256` | `mode` è `selective` o `continuous`; `pi_boot_id` raggruppa i dati dello stesso avvio del Pi; `sha256` serve a controllare la copia sul server |
 | scatto | `width`, `height`, `quality`, `zoom`, `roi`, `timeout_ms`, `af_mode`, `af_range`, `af_speed`, `af_window`, `af_on_capture`, `shutter_us`, `denoise`, `sharpness`, `contrast` | valori effettivamente passati a `rpicam-still` |
 | BME280 | `bme_esp_store_id`, `bme_seq`, `bme_measured_at_utc`, `bme_time_source`, `bme_received_at_utc`, `bme_status`, `bme_temperature_c`, `bme_humidity_pct`, `bme_pressure_hpa` | l'ultima misura dello scambio; se lo scambio non ne ha portate, l'ultima salvata sul Pi |
 | file delle misure | `bme_file` | nome del file in `bme280/` con tutte le misure dello scambio; vuoto se non ne sono arrivate di nuove |
 | wake | `wake_seq`, `wake_measured_at_utc`, `wake_reason`, `wake_cause_seq`, `wake_temperature_c`, `wake_humidity_pct`, `wake_pressure_hpa` | solo app selettiva: il wake che ha acceso il Pi e i valori della misura che l'ha causato (vuoti se il wake è manuale). Tutte vuote se il Pi è stato acceso in altro modo |
 | ESP | `esp_sync_at_utc`, `esp_received`, `esp_remaining`, `esp_lost`, `esp_error` | esito dell'ultimo scambio; `esp_remaining` è 1 se l'ESP ha altri record da mandare |
 | sensori del Pi | tutte le colonne di `sensors.csv` | l'ultima lettura dei sensori: nell'app selettiva è quella fatta subito dopo la foto, in quella continuativa la più recente |
-| errori | `errors` | problemi dello scatto |
+| errori | `errors` | perché lo scatto è fallito (camera non trovata, errore o timeout di `rpicam-still`); vuoto se la foto c'è |
 
 Le misure associate alla foto hanno sempre il loro orario, quindi si può controllare quanto sono "vecchie" rispetto a `captured_at_utc` e scartarle se serve.
 

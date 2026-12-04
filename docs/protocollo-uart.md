@@ -108,6 +108,7 @@ Serve quando la SD è stata tolta mentre conteneva misure già eliminate dalla f
 | il Pi si spegne prima dell'ACK | l'ESP tiene i record e li rimanda; il Pi scarta quelli già salvati guardando `(archivio, seq)` |
 | una riga arriva corrotta | il Pi la scarta e conferma solo fino al record prima; richiede subito il resto, al massimo tre volte di fila senza progressi |
 | manca una riga intera | il numero di righe in `END` non torna: il Pi non conferma la pagina e la richiede |
+| `END` arriva rovinato o non arriva | dopo 2 s senza righe il Pi non conferma la pagina e la richiede (al massimo tre volte di fila) |
 | i record sono troppi | dopo `ESP_SYNC_BUDGET` secondi (90) il Pi smette di chiedere pagine; il resto arriva al ciclo dopo (`esp_remaining` = 1) |
 | l'ESP non risponde | l'errore finisce nella colonna `esp_error` del CSV della foto; i record restano nell'ESP |
 | l'ESP si riavvia o manca la corrente | i record già scritti restano in memoria; si perde al più quello in scrittura |
