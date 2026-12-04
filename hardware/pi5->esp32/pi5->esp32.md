@@ -1,36 +1,24 @@
-# Collegamento ESP32 – Raspberry Pi 5
+# Collegamento Esp32 a Raspberry Pi 5
+In questo documento viene spiegato come collegare la scheda ESP32-S3 WROOM al Raspberry Pi 5.
 
-Questo schema collega la ESP32-S3-CAM (N16R8) al Raspberry Pi 5. È la stessa cosa descritta in [`docs/pinout.md`](../../docs/pinout.md), che resta il riferimento: se cambia un pin va aggiornato prima lì, poi qui e nello schema.
+## Corrispondenza pin Raspberry Pi 5 - ESP32
 
-## Collegamenti
+| Pi 5 | ESP32 | Funzione |
+|---|---|---|
+| GND | GND | Per il circuito è necessario collegare i gnd delle due schede |
+| J2 | GPIO 42 | `PIN_WAKE`. Risveglio del pi5 tramite cortocircuito sui connettori J2 |
+| GPIO 17 | GPIO 1  | `PIN_ALIVE`. Indica se il pi5 è attivo |
+| GPIO 15 | GPIO 2  | GPIO 2 dell' ESP32: `PIN_UART_TX`. GPIO 15 del pi5: `RXD` |
+| GPIO 14 | GPIO 41 | GPIO 41 dell' ESP32: `PIN_UART_RX`. GPIO 14 del pi5: `TXD` |
 
-| Segnale | ESP32 | Componenti in mezzo | Raspberry Pi 5 |
-|---|---|---|---|
-| WAKE (`PIN_WAKE`) | GPIO42 | nessuno, collegamento diretto | pad J2 di segnale |
-| ALIVE (`PIN_ALIVE`) | GPIO1 | 1 kΩ in serie; 10 kΩ verso GND lato ESP | GPIO17 (pin 11) |
-| UART ESP → Pi (`PIN_UART_TX`) | GPIO2 | 1 kΩ in serie | GPIO15 RXD (pin 10) |
-| UART Pi → ESP (`PIN_UART_RX`) | GPIO41 | 1 kΩ in serie | GPIO14 TXD (pin 8) |
-| Massa | GND | | GND (es. pin 6) e pad J2 di massa |
-
-L'ESP ha il suo alimentatore USB e non va alimentata dal Pi, perché deve restare accesa quando il Pi è in halt.
-
-Note:
-
-- su GPIO42 non va messa nessuna resistenza verso GND: terrebbe J2 sempre premuto ([pinout.md §4](../../docs/pinout.md#4-wake-sui-pad-j2));
-- le resistenze da 1 kΩ limitano il back-powering quando una delle due schede è spenta (prova 8 in [setup-risveglio.md](../../docs/setup-risveglio.md#b-schede-collegate));
-- quale dei due pad J2 sia la massa va misurato con il multimetro a Pi spento, prima di collegare GPIO42 al pad di segnale.
-
-Attenzione: lo schema KiCad e l'immagine qui sotto non corrispondono ancora a questa tabella (la 10 kΩ è su WAKE invece che su ALIVE e mancano le tre 1 kΩ). Per cablare vale la tabella.
+**Nota:** Il pad `J2` è formato da 2 pin uno di forma quadrata e uno di forma circolare. Il pin quadrato corrisponde al + del cortocircuito, quindi va collegato al `GPIO ` del `esp32`.
 
 <div style="display: flex; justify-content: center;">
   <img src="circuito.png">
 </div>
 
-## Pinout delle schede
-
-`esp32.png` è il pinout della Freenove ESP32-S3 WROOM, la scheda più simile alla nostra: le posizioni sull'header vanno comunque controllate sulla serigrafia.
-
-<div style="display: flex; justify-content: center;">
+## Pinout Schede
+<div style="justify: flex; justify-content: center;">
 <img src="pi5.png">
 <img src="esp32.png">
 </div>
