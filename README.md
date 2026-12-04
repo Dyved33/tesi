@@ -177,7 +177,7 @@ All'inizio useremo il Wi-Fi del laboratorio, poi un modem 4G. Acquisizione e sal
 | `raspberry_pi/smartcam/` | package Python: scatto, scambio con l'ESP, sensori, GPS, CSV |
 | `raspberry_pi/capture_rpi.sh` | avvio dello scatto (a mano o da systemd) |
 | `raspberry_pi/systemd/` | unità systemd e modello delle variabili d'ambiente |
-| `hardware/` | schemi KiCad: collegamento Pi–ESP e sensore BME280, con i collegamenti di [pinout.md](docs/pinout.md) |
+| `hardware/` | schemi KiCad: collegamento Pi–ESP e sensore BME280 (non ancora allineati a [pinout.md](docs/pinout.md), vedi "Da fare") |
 
 Per provare il software del Pi (dalla root del repository):
 
@@ -211,7 +211,7 @@ Da fare:
 - [ ] Fare le [prove al banco](docs/setup-risveglio.md#4-prove-al-banco): oggi firmware e software del Pi sono provati solo su PC
 - [ ] Far rispondere il BME280 (lo scan I2C non lo trova, vedi [setup-risveglio.md §2.4](docs/setup-risveglio.md#24-il-bme280-non-viene-trovato))
 - [ ] Collegare la linea Pi GPIO14 → ESP GPIO41 e provare la UART sulle schede
-- [ ] Aprire in KiCad i due schemi corretti il 04/12/2026, lanciare l'ERC e riesportare le immagini (`hardware/pi5->esp32/circuito.png`, `hardware/sensors/BME280/output.png`), che mostrano ancora i collegamenti vecchi
+- [ ] Allineare gli schemi KiCad a [pinout.md](docs/pinout.md) dopo le prove: in `hardware/pi5->esp32/` la 10 kΩ è su WAKE invece che su ALIVE e mancano le tre 1 kΩ in serie; in `hardware/sensors/BME280/` SCL è su GPIO47 e SDA su GPIO48 (il firmware usa SDA 47 e SCL 21) e VDDIO è scollegato. Poi riesportare `circuito.png` e `output.png`
 - [ ] Montare la batteria dell'RTC del Pi, per avere l'ora giusta in campo anche senza rete
 - [ ] Board di collegamento ESP–Pi (resistenze, connettori)
 - [ ] Scegliere seconda fotocamera e ottica, prove al banco (pixel sul bersaglio)

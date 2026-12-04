@@ -2,14 +2,16 @@
 
 Qui teniamo traccia di cosa cambiamo nel repository a ogni revisione e perché. La revisione più recente sta in alto.
 
-## 04/12/2026: controllo di coerenza, schemi elettrici corretti
+## 04/12/2026: controllo di coerenza
 
 ### Schemi KiCad
 
-- `hardware/pi5->esp32/`: la resistenza da 10 kΩ era tra WAKE (GPIO42/J2) e GND, cioè proprio dove non deve stare perché terrebbe J2 premuto. Spostata su ALIVE, verso GND lato ESP. Aggiunte le tre resistenze da 1 kΩ in serie su ALIVE e sulle due linee UART (R3-R5). L'ESP ora è `U1` e i numeri dei pin del Pi sono quelli fisici dell'header (prima erano numerati in senso antiorario, quindi GPIO17 risultava il pin 6 invece dell'11).
-- `hardware/sensors/BME280/`: SCL era collegato a GPIO47 e SDA a GPIO48. Ora SDA va a GPIO47 e SCL a GPIO21, come nel firmware. Collegato al 3,3 V il pin VDDIO, che era scollegato.
-- Riscritti `pi5->esp32.md` (diceva di collegare J2 al GPIO1, che è ALIVE) e `GY-BME280.md` (SCL sul GPIO48 e vecchio percorso del firmware).
-- Le immagini `circuito.png` e `output.png` vanno riesportate da KiCad.
+Gli schemi `.kicad_sch` non sono stati modificati: prima facciamo le prove al banco. Problemi trovati, da correggere dopo (lista "Da fare" del README):
+
+- `hardware/pi5->esp32/`: la 10 kΩ è tra WAKE (GPIO42/J2) e GND invece che su ALIVE, mancano le tre 1 kΩ in serie, l'ESP ha riferimento `U?` e i pin del Pi sono numerati in senso antiorario invece che come sull'header;
+- `hardware/sensors/BME280/`: SCL su GPIO47 e SDA su GPIO48 (il firmware usa SDA 47 e SCL 21), VDDIO scollegato.
+
+Riscritti invece `pi5->esp32.md` (diceva di collegare J2 al GPIO1, che è ALIVE) e `GY-BME280.md` (SCL sul GPIO48 e vecchio percorso del firmware), che ora descrivono i collegamenti di pinout.md.
 
 ### Codice
 

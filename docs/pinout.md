@@ -168,4 +168,4 @@ Il firmware usa il pin come un pulsante verso massa: a riposo è un ingresso (al
 
 Per lo stesso motivo su GPIO42 non va messa una resistenza verso GND: terrebbe J2 sempre premuto.
 
-Lo schema KiCad in `hardware/pi5->esp32/` ha i collegamenti di questa pagina (aggiornato il 04/12/2026: R2 10 kΩ verso GND su ALIVE, R3-R5 da 1 kΩ in serie su ALIVE e UART, nessuna resistenza su WAKE). I numeri dei pin del Pi nello schema sono quelli fisici dell'header. L'immagine `circuito.png` va ancora riesportata da KiCad.
+Lo schema KiCad in `hardware/pi5->esp32/` non corrisponde ancora a questa pagina: ha la resistenza da 10 kΩ tra GPIO42 e GND (proprio quella da non mettere) e non ha le resistenze da 1 kΩ in serie su ALIVE e UART. Va aggiornato dopo le prove (lista "Da fare" del README).

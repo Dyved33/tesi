@@ -11,9 +11,9 @@ Per temperatura, umidità e pressione usiamo il modulo GY-BME280, collegato via 
 | CSB | 3V3 | Seleziona la modalità I2C |
 | SDO | GND | Indirizzo `0x76` (a 3V3 diventa `0x77`; il firmware prova entrambi) |
 
-Il modulo ha già i pull-up da 10 kΩ su SDA e SCL. Nello schema c'è il simbolo del chip BME280: sul modulo i pin VDD e VDDIO sono collegati insieme al VCC, e così sono anche nello schema.
+Il modulo ha già i pull-up da 10 kΩ su SDA e SCL. Sul modulo i pin VDD e VDDIO del chip sono collegati insieme al VCC.
 
-L'immagine qui sotto va riesportata da KiCad: mostra ancora la versione precedente alle correzioni del 04/12/2026 (SCL su GPIO47, SDA su GPIO48, VDDIO scollegato).
+Attenzione: lo schema KiCad e l'immagine qui sotto non corrispondono ancora a questa tabella (SCL su GPIO47, SDA su GPIO48, VDDIO scollegato). Per cablare vale la tabella.
 
 <div style="display: flex; justify-content: center;">
   <img src="output.png">

@@ -220,7 +220,7 @@ Da verificare prima di collegarlo al Pi:
 - che GPIO42 non vada a livello basso durante il reset dell'ESP, altrimenti ogni reset dell'ESP accende (o spegne) il Pi (prova 5);
 - che non ci sia back-powering tra le schede quando una delle due è spenta: ALIVE e la linea Pi TXD → ESP GPIO41 possono alimentare l'ESP spento attraverso i diodi di protezione, e la TX dell'ESP può alimentare il Pi in halt. Per questo ci sono le resistenze da 1 kΩ in serie e il firmware tiene la TX come ingresso finché ALIVE è basso. Si misura con la prova 8 della sezione 4.
 
-Lo schema KiCad in [`hardware/pi5->esp32/`](../hardware/pi5-%3Eesp32/) ha i collegamenti di [pinout.md](pinout.md), resistenze comprese (aggiornato il 04/12/2026). L'immagine `circuito.png` va ancora riesportata da KiCad (è nella lista "Da fare" del README).
+Lo schema KiCad in [`hardware/pi5->esp32/`](../hardware/pi5-%3Eesp32/) non corrisponde ancora a [pinout.md](pinout.md): ha la 10 kΩ su GPIO42 invece che su ALIVE e mancano le resistenze da 1 kΩ in serie. Per cablare vale pinout.md (è nella lista "Da fare" del README).
 
 ---
 
