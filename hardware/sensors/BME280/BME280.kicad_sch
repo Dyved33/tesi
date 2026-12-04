@@ -160,7 +160,7 @@
 							)
 						)
 					)
-					(number "GPIO_47"
+					(number "GPIO_21"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -178,7 +178,7 @@
 							)
 						)
 					)
-					(number "GPIO_48"
+					(number "GPIO_47"
 						(effects
 							(font
 								(size 1.27 1.27)
@@ -1043,7 +1043,7 @@
 				)
 			)
 		)
-		(pin "GPIO_48"
+		(pin "GPIO_21"
 			(uuid "776d93c7-6fd3-42ce-a6d1-e12c3c258dbf")
 		)
 		(pin "GPIO_47"

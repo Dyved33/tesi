@@ -16,12 +16,12 @@ Per i GPIO usiamo sempre il numero del GPIO (numerazione BCM sul Pi), non il num
 | Segnale | Da | Componenti in mezzo | A |
 |---|---|---|---|
 | WAKE | ESP GPIO42 | nessuno (collegamento diretto) | pad J2 di segnale; il pad J2 di massa è la massa comune |
-| ALIVE | Pi GPIO17 (pin 11) | 1 kΩ in serie (contro il back-powering, vedi sotto); 10 kΩ verso GND lato ESP | ESP GPIO1 |
-| UART Pi → ESP | Pi GPIO14 TXD (pin 8) | 1 kΩ in serie | ESP GPIO41 (RX) |
-| UART ESP → Pi | ESP GPIO2 (TX) | 1 kΩ in serie | Pi GPIO15 RXD (pin 10) |
+| ALIVE | Pi GPIO17 (pin 11) | nessuno (collegamento diretto) | ESP GPIO1 |
+| UART Pi → ESP | Pi GPIO14 TXD (pin 8) | nessuno (collegamento diretto) | ESP GPIO41 (RX) |
+| UART ESP → Pi | ESP GPIO2 (TX) | nessuno (collegamento diretto) | Pi GPIO15 RXD (pin 10) |
 | Massa | Pi GND (pin 6) | | ESP GND |
 
-Le resistenze in serie sulle linee di segnale limitano la corrente se una delle due schede è spenta e l'altra tiene il pin alto (back-powering): senza, la corrente passerebbe dai diodi di protezione del pin e alimenterebbe la scheda spenta. Vanno verificate con la prova 8 di [setup-risveglio.md](setup-risveglio.md#b-schede-collegate). L'ESP non va alimentato dal Pi: ha il suo alimentatore USB, perché deve restare acceso quando il Pi è in halt.
+Le linee sono collegate direttamente: i GPIO di entrambe le schede lavorano a 3,3 V e condividono la massa. Se una scheda è spenta mentre l'altra pilota una linea alta, può comunque verificarsi back-powering attraverso i pin; l'ESP ha un alimentatore USB separato e resta acceso quando il Pi è in halt.
 
 Quale dei due pad J2 è la massa va misurato con il multimetro a Pi spento.
 
@@ -167,5 +167,3 @@ GPIO42 è collegato direttamente al pad J2 di segnale, senza componenti in mezzo
 Il firmware usa il pin come un pulsante verso massa: a riposo è un ingresso (alta impedenza) e il pad resta al livello che gli dà il Pi; per l'impulso diventa un'uscita open-drain a livello basso per 200 ms. Il pin non viene mai portato alto, così l'ESP non spinge tensione nel Pi.
 
 Per lo stesso motivo su GPIO42 non va messa una resistenza verso GND: terrebbe J2 sempre premuto.
-
-Lo schema KiCad in `hardware/pi5->esp32/` non corrisponde ancora a questa pagina: ha la resistenza da 10 kΩ tra GPIO42 e GND (proprio quella da non mettere) e non ha le resistenze da 1 kΩ in serie su ALIVE e UART. Va aggiornato dopo le prove (lista "Da fare" del README).

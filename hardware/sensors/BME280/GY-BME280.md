@@ -6,8 +6,8 @@ Per temperatura, umidità e pressione usiamo il modulo GY-BME280, collegato via 
 
 - **VCC**: 3,3 V.
 - **GND**: massa comune.
-- **SDA**: GPIO47 secondo l'assegnazione attuale in `firmware/esp32/src/main.ino`.
-- **SCL**: GPIO21 secondo l'assegnazione attuale in `firmware/esp32/src/main.ino`.
+- **SDA**: GPIO47 secondo l'assegnazione attuale in `firmware/esp32/main/main.ino`.
+- **SCL**: GPIO21 secondo l'assegnazione attuale in `firmware/esp32/main/main.ino`.
 - **CSB**: collegare a 3,3 V per forzare I2C.
 - **SDO**: collegare a GND per indirizzo I2C `0x76`; a 3,3 V seleziona `0x77`.
 
