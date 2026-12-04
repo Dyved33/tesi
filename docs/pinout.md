@@ -165,5 +165,3 @@ Alimentazione: 5 V dalla USB-C "COM" (quella del convertitore USB-seriale), che 
 GPIO42 è collegato direttamente al pad J2 di segnale, senza componenti in mezzo. Il pad J2 di massa è la massa comune tra Pi ed ESP.
 
 Il firmware usa il pin come un pulsante verso massa: a riposo è un ingresso (alta impedenza) e il pad resta al livello che gli dà il Pi; per l'impulso diventa un'uscita open-drain a livello basso per 200 ms. Il pin non viene mai portato alto, così l'ESP non spinge tensione nel Pi.
-
-Per lo stesso motivo su GPIO42 non va messa una resistenza verso GND: terrebbe J2 sempre premuto.

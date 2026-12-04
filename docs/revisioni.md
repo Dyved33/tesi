@@ -6,10 +6,9 @@ Qui teniamo traccia di cosa cambiamo nel repository a ogni revisione e perché. 
 
 ### Schemi KiCad
 
-Gli schemi `.kicad_sch` non sono stati modificati: prima facciamo le prove al banco. Problemi trovati, da correggere dopo (lista "Da fare" del README):
+Il cablaggio Pi–ESP è documentato senza componenti intermedi sulle linee di segnale; il rischio di back-powering va verificato nelle prove al banco. La nota su J2 chiarisce di identificare `RUN/segnale` e `GND` con il multimetro, senza dedurli dalla forma del pad.
 
-- `hardware/pi5->esp32/`: la 10 kΩ è tra WAKE (GPIO42/J2) e GND invece che su ALIVE, mancano le tre 1 kΩ in serie, l'ESP ha riferimento `U?` e i pin del Pi sono numerati in senso antiorario invece che come sull'header;
-- `hardware/sensors/BME280/`: SCL su GPIO47 e SDA su GPIO48 (il firmware usa SDA 47 e SCL 21), VDDIO scollegato.
+Il PNG del BME280 mostra SCL su GPIO21 e SDA su GPIO47, come firmware e mappa dei pin. Nello schema del chip BME280 resta da verificare il collegamento di VDDIO prima di considerare il circuito pronto per il montaggio. Riesportare le immagini dopo gli ultimi salvataggi degli schemi.
 
 Riscritti invece `pi5->esp32.md` (diceva di collegare J2 al GPIO1, che è ALIVE) e `GY-BME280.md` (SCL sul GPIO48 e vecchio percorso del firmware), che ora descrivono i collegamenti di pinout.md.
 
@@ -95,7 +94,7 @@ Siamo partiti dal piano operativo e abbiamo ricontrollato documentazione, firmwa
 
 ### Collegamento Pi–ESP
 
-- La UART adesso va nei due sensi: serve il filo Pi GPIO14 → 1 kΩ → ESP GPIO41.
+- La UART adesso va nei due sensi: serve il filo Pi GPIO14 → ESP GPIO41.
 - Nuovo protocollo `HELLO` / `TIME` / `GET` / `ACK` con checksum. Il Pi ricava l'ora di ogni misura dalla sua età, quindi l'ora della misura è distinta da quella di ricezione, come chiede il piano ([protocollo-uart.md](protocollo-uart.md)).
 - Il GPS era configurato sulla stessa UART dell'ESP: spostato sulla UART2, GPIO4/5.
 

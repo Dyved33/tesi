@@ -205,11 +205,8 @@ I fili sono in [pinout.md](pinout.md), il protocollo in [protocollo-uart.md](pro
 ```text
 ESP GPIO42 ─────────────────────► J2 segnale
 ESP GND    ─────────────────────► J2 massa (massa comune)
-
-Pi GPIO17 ──[1 kΩ]──┬──► ESP GPIO1 (ALIVE)
-                  [10 kΩ]
-                    │
-GND comune ─────────┴─── (masse di Pi ed ESP collegate)
+Pi GPIO17 ──────────────────────► ESP GPIO1 (ALIVE)
+Pi GND    ──────────────────────► ESP GND (massa comune)
 ```
 
 A riposo GPIO42 è un ingresso (alta impedenza) e non disturba il pad. Per l'impulso il firmware lo porta a massa per 200 ms come uscita open-drain: è come premere il pulsante. Il pin non viene mai portato alto, così l'ESP non spinge tensione nel Pi.
@@ -218,9 +215,9 @@ Da verificare prima di collegarlo al Pi:
 
 - quale dei due pad J2 è la massa (con il multimetro, a Pi spento);
 - che GPIO42 non vada a livello basso durante il reset dell'ESP, altrimenti ogni reset dell'ESP accende (o spegne) il Pi (prova 5);
-- che non ci sia back-powering tra le schede quando una delle due è spenta: ALIVE e la linea Pi TXD → ESP GPIO41 possono alimentare l'ESP spento attraverso i diodi di protezione, e la TX dell'ESP può alimentare il Pi in halt. Per questo ci sono le resistenze da 1 kΩ in serie e il firmware tiene la TX come ingresso finché ALIVE è basso. Si misura con la prova 8 della sezione 4.
+- che non ci sia back-powering tra le schede quando una delle due è spenta: ALIVE e la linea Pi TXD → ESP GPIO41 possono alimentare l'ESP spento attraverso i diodi di protezione, e la TX dell'ESP può alimentare il Pi in halt. Il firmware tiene la TX come ingresso finché ALIVE è basso; il rischio sulle altre linee va verificato con la prova 8 della sezione 4.
 
-Lo schema KiCad in [`hardware/pi5->esp32/`](../hardware/pi5-%3Eesp32/) non corrisponde ancora a [pinout.md](pinout.md): ha la 10 kΩ su GPIO42 invece che su ALIVE e mancano le resistenze da 1 kΩ in serie. Per cablare vale pinout.md (è nella lista "Da fare" del README).
+Per il cablaggio fare riferimento a [pinout.md](pinout.md). I collegamenti Pi–ESP sono diretti; se la prova 8 rileva back-powering, interrompere la prova e rivedere l'interfaccia prima di lasciare le schede collegate in stati di alimentazione diversi.
 
 ---
 
@@ -234,16 +231,16 @@ Andare in ordine e passare alla prova dopo solo se il risultato è quello atteso
 2. ALIVE sul Pi. Misurare GPIO17 (pin 11) rispetto a GND con il Pi acceso, durante lo spegnimento e in halt. Ci aspettiamo 3,3 V da acceso e 0 V in halt.
 3. BME280. Caricare il firmware con `DIAGNOSTICA 1`, aprire il monitor e seguire la sezione 2.4 (`p`, `i`, `a`) finché all'avvio non compare "BME280 trovato". Controllare il chip ID: se è 0x58 il modulo è un BMP280 e l'umidità non ci sarà, quindi va comprato un BME280 vero.
 4. Memoria. All'avvio deve comparire "Memoria: flash ok". Se dice "NON DISPONIBILE" controllare Flash Size 16MB e `partitions.csv`. Fare qualche misura con `r`, premere RST e controllare con `s` che i record da inviare siano ancora lì. Poi inserire una microSD FAT32 e riavviare: deve dire "microSD ok" (se no, controllare i pin 38, 39, 40 in [pinout.md](pinout.md#3-esp32-s3-cam)). Ripetere togliendo l'alimentazione invece di premere RST.
-5. WAKE al reset. Con l'oscilloscopio su GPIO42 e una resistenza da 10 kΩ tra GPIO42 e 3V3 dell'ESP (solo per la prova, al posto del pad J2), premere RST dell'ESP e togliere e ridare alimentazione: il pin deve restare alto, senza impulsi verso il basso. Se un impulso c'è, ogni reset dell'ESP accenderebbe il Pi (o lo spegnerebbe se acceso). Non mettere mai una resistenza tra GPIO42 e GND: terrebbe J2 premuto.
-6. WAKE senza Pi. Con la stessa resistenza verso 3V3, mandare l'impulso (`w`) e controllare che GPIO42 scenda a 0 V per circa 200 ms e poi torni alto. Con il multimetro, a Pi spento, trovare quale pad J2 è la massa e misurare la tensione del pad di segnale a Pi in halt: deve essere al massimo 3,3 V.
+5. WAKE al reset. Con l'oscilloscopio su GPIO42 e un pull-up temporaneo da 10 kΩ tra GPIO42 e 3V3 dell'ESP (solo per la prova, al posto del pad J2), premere RST dell'ESP e togliere e ridare alimentazione: il pin deve restare alto, senza impulsi verso il basso. Se un impulso c'è, ogni reset dell'ESP accenderebbe il Pi (o lo spegnerebbe se acceso). Rimuovere il pull-up temporaneo prima di collegare J2.
+6. WAKE senza Pi. Con lo stesso pull-up temporaneo verso 3V3, mandare l'impulso (`w`) e controllare che GPIO42 scenda a 0 V per circa 200 ms e poi torni alto. Con il multimetro, a Pi spento, trovare quale pad J2 è la massa e misurare la tensione del pad di segnale a Pi in halt: deve essere al massimo 3,3 V.
 
 ### B. Schede collegate
 
-7. Collegare GPIO42 → pad J2 di segnale, ALIVE (con 1 kΩ e 10 kΩ) e massa comune. ESP alimentata per conto suo.
-8. Back-powering. Con il Pi acceso e l'ESP senza alimentazione, misurare il 3V3 dell'ESP: deve restare vicino a 0 V. Se sale sopra qualche centinaio di mV la corrente passa da ALIVE, da GPIO41 o da GPIO42 (il pad J2 ha la sua tensione di riposo) attraverso i diodi di protezione: aumentare le resistenze in serie su ALIVE e UART (per esempio 4,7 kΩ), staccare per prova il filo di WAKE per capire se è lui, e rimisurare. Poi il contrario: Pi in halt ed ESP accesa, sul pin 10 (RXD) del Pi non deve arrivare tensione.
+7. Collegare GPIO42 → pad J2 di segnale, GPIO17 → GPIO1 (ALIVE), le due linee UART e la massa comune. ESP alimentata per conto suo.
+8. Back-powering. Con il Pi acceso e l'ESP senza alimentazione, misurare il 3V3 dell'ESP: deve restare vicino a 0 V. Se sale sopra qualche centinaio di mV, interrompere la prova e individuare la linea responsabile (ALIVE, GPIO41 o GPIO42) prima di proseguire. Poi il contrario: Pi in halt ed ESP accesa, sul pin 10 (RXD) del Pi non deve arrivare tensione.
 9. Con il Pi acceso, comando `l`: ALIVE deve essere HIGH. Comando `w`: deve rifiutarsi di mandare l'impulso.
 10. Con il file `maintenance` presente, `sudo halt`, poi `w`: un solo impulso, il Pi si avvia, ALIVE sale. Il Pi deve restare acceso (il servizio è saltato).
-11. UART. Collegare le due linee con le resistenze da 1 kΩ. Con il comando `u` e `picocom -b 115200 /dev/ttyAMA0` sul Pi, quello che si scrive da una parte deve comparire dall'altra.
+11. UART. Collegare direttamente le due linee. Con il comando `u` e `picocom -b 115200 /dev/ttyAMA0` sul Pi, quello che si scrive da una parte deve comparire dall'altra.
 12. Sul Pi: `.venv/bin/python -m smartcam.esp_link` deve scaricare le misure in un nuovo file di `data/bme280/` e i wake in `data/wakes.csv`; lanciato una seconda volta deve ricevere solo quelli nuovi.
 13. Ciclo completo. `bash raspberry_pi/capture_rpi.sh --oneshot`: una foto, il suo CSV, una riga in `sensors.csv`, un file in `bme280/` con le misure nuove, il cui nome è nella colonna `bme_file` del CSV della foto.
 14. Solo a questo punto: caricare il firmware con `DIAGNOSTICA 0`, abilitare il servizio (1.5), togliere `maintenance` e mettere il Pi in halt. Il comando `w` deve accendere il Pi, che fa il ciclo e torna in halt da solo; ALIVE deve tornare basso, e nel CSV della foto `wake_reason` deve essere `manuale`.
