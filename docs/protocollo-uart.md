@@ -54,7 +54,7 @@ W,<seq>,<boot>,<eta_ms>,<epoch>,<motivo>,<esito>,<seq_misura>*CRC
 ```
 
 - `motivo`: 0 decider, 1 comando `w` dal monitor;
-- `esito`: 0 riuscito (ALIVE è salito), 1 fallito (impulso mandato, ALIVE ancora basso dopo 15 s), 2 Pi già acceso, 3 wake in corso o troppo ravvicinato. Negli ultimi due casi l'impulso non è partito;
+- `esito`: 0 riuscito (ALIVE è salito), 1 fallito (impulso mandato, ALIVE ancora basso dopo 60 s), 2 Pi già acceso, 3 wake in corso o troppo ravvicinato. Negli ultimi due casi l'impulso non è partito;
 - `seq_misura`: la misura che ha causato la richiesta, 0 se manuale.
 
 Misure e wake usano lo stesso contatore `seq`, quindi un solo `ACK` li conferma tutti e due.

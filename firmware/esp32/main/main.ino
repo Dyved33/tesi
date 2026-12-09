@@ -79,7 +79,7 @@ constexpr uint32_t BME_PERIODO_MS = 60000;        // una misura al minuto
 constexpr uint32_t BME_RIPROVA_MS = 10000;        // nuovo tentativo se il sensore non risponde
 constexpr uint32_t SD_RIPROVA_MS = 600000;        // nuovo tentativo se la microSD manca
 constexpr uint32_t WAKE_IMPULSO_MS = 200;         // durata della "pressione" su J2
-constexpr uint32_t WAKE_ATTESA_ALIVE_MS = 15000;  // dopo il wake, attesa massima di ALIVE
+constexpr uint32_t WAKE_ATTESA_ALIVE_MS = 60000;  // dopo il wake, attesa massima di ALIVE (vedi more.md)
 constexpr uint32_t WAKE_PAUSA_MIN_MS = 30000;     // tempo minimo tra due wake
 
 // --- UART ---
