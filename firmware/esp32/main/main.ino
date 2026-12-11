@@ -57,7 +57,7 @@
 // ===========================================================================
 
 // --- Collegamento con il Pi e BME280 ---
-constexpr int PIN_WAKE = 42;     // pad J2 di segnale del Pi, diretto: open-drain basso a riposo
+constexpr int PIN_WAKE = 42;     // pad J2 di segnale del Pi, diretto: ingresso a riposo, open-drain basso nell'impulso
 constexpr int PIN_ALIVE = 1;     // ingresso: GPIO17 del Pi, alto quando il Pi è acceso
 constexpr int PIN_UART_TX = 2;   // ESP TX -> Pi GPIO15 (RXD)
 constexpr int PIN_UART_RX = 41;  // ESP RX <- Pi GPIO14 (TXD)
@@ -616,9 +616,10 @@ bool deciderValuta(const Misura &m) {
 // ===========================================================================
 // 5. COLLEGAMENTO CON IL PI
 //
-// WAKE  ESP GPIO42 -> pad J2 di segnale, collegamento diretto. A riposo il pad
-//       è tenuto a massa (open-drain basso); l'impulso lo rilascia per 200 ms e
-//       il ritorno a massa accende il Pi in halt. Il pin non va mai a 3,3 V.
+// WAKE  ESP GPIO42 -> pad J2 di segnale, collegamento diretto. A riposo il pin
+//       è un ingresso (alta impedenza); l'impulso porta il pad a massa per
+//       200 ms (open-drain basso), come premere il pulsante, e accende il Pi
+//       in halt. Il pin non va mai a 3,3 V.
 // ALIVE Pi GPIO17 -> ESP: alto mentre il Pi è acceso. Con POWER_OFF_ON_HALT=1
 //       torna basso quando l'arresto è finito.
 // UART  aperta solo con ALIVE alto. Il Pi fa le domande, l'ESP risponde:
@@ -647,17 +648,19 @@ static bool aliveVecchio = false;
 static char riga[UART_RIGA_MAX];
 static size_t lunghezzaRiga = 0;
 
-// Stessa logica del PC817 del firmware del 27/11 (riposo basso, impulso alto),
-// ma senza mai portare il pin a 3,3 V.
-// Riposo (false): uscita open-drain a livello basso, pad J2 tenuto a massa.
-// Impulso (true): ingresso, il pad sale al livello del Pi; il ritorno a massa
-// alla fine dell'impulso è il fronte che accende il Pi.
+// Riposo (false): ingresso, alta impedenza; il pad J2 resta al livello del Pi
+// (pulsante rilasciato).
+// Impulso (true): open-drain a livello basso, J2 a massa: è come premere il
+// pulsante. Il pin non viene mai portato alto, così l'ESP non spinge tensione
+// nel Pi. Tenere J2 a massa a riposo equivale al pulsante sempre premuto, e il
+// Pi 5 si spegne dopo l'avvio (vedi more.md).
 void impulsoWake(bool attivo) {
   if (attivo) {
-    pinMode(PIN_WAKE, INPUT);
-  } else {
+    digitalWrite(PIN_WAKE, LOW);  // livello impostato prima di diventare uscita
     pinMode(PIN_WAKE, OUTPUT_OPEN_DRAIN);
     digitalWrite(PIN_WAKE, LOW);
+  } else {
+    pinMode(PIN_WAKE, INPUT);
   }
 }
 
@@ -1017,7 +1020,7 @@ void setup() {
   Serial.begin(115200);
   delay(500);  // tempo per aprire il monitor
 
-  impulsoWake(false);                  // riposo: pad J2 tenuto a massa
+  impulsoWake(false);                  // riposo: J2 in alta impedenza
   pinMode(PIN_ALIVE, INPUT_PULLDOWN);  // basso se il Pi è spento o scollegato
   pinMode(PIN_UART_TX, INPUT);         // TX non pilotato finché il Pi è spento
   do bootId = esp_random(); while (bootId == 0);
