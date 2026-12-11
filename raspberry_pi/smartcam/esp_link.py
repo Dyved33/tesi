@@ -75,6 +75,7 @@ MIN_VALID_EPOCH = 1767225600  # 2026-01-01
 
 PAGE_SIZE = 500      # record per GET: circa 3 s di trasmissione
 MAX_RETRIES = 3      # pagine consecutive senza progressi prima di rinunciare
+HELLO_ATTEMPTS = 3   # HELLO senza INFO prima di rinunciare
 
 
 class EspError(Exception):
@@ -263,10 +264,24 @@ def sync(dest: Path | None = None, port: str = config.ESP_PORT,
         import serial  # import qui: il resto del modulo si usa anche senza pyserial
 
         with serial.Serial(port, baudrate=baudrate, timeout=timeout_s) as ser:
+            # L'ESP apre la UART appena ALIVE sale, quando il TX del Pi non è
+            # ancora configurato: i byte spuri del boot restano nel suo buffer e
+            # il primo HELLO arriverebbe come "<spazzatura>HELLO" (risposta ERR).
+            # Un "\n" chiude quella riga; la sua risposta la buttiamo.
+            _send(ser, "")
+            time.sleep(0.3)
             ser.reset_input_buffer()
 
-            _send(ser, "HELLO")
-            info = _read_reply(ser, "INFO")
+            for attempt in range(1, HELLO_ATTEMPTS + 1):
+                _send(ser, "HELLO")
+                try:
+                    info = _read_reply(ser, "INFO")
+                    break
+                except EspError as exc:
+                    if attempt == HELLO_ATTEMPTS:
+                        raise
+                    logger.warning("HELLO fallito (%s), riprovo", exc)
+                    ser.reset_input_buffer()
             result["info"] = dict(zip(
                 ["esp_store_id", "esp_boot_id", "uptime_ms", "chip_id", "i2c_address",
                  "buffered", "lost", "flash_ok", "sd_ok"],
