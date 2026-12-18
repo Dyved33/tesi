@@ -225,7 +225,7 @@ Da fare:
 - [ ] Firmware: forecaster e decider (machine learning) dentro `deciderValuta()`
 - [ ] CAD del box e delle custodie, stampa 3D, prove di tenuta all'acqua
 - [ ] Modelli di visione sul Pi, valutati su dati separati da quelli di sviluppo
-- [ ] Trasferimento dei dati al server, accesso remoto, collegamento con il Pi sul drone
+- [ ] Trasferimento dei dati al server, accesso remoto, collegamento con il Pi sul drone (vedi la [proposta](proposta.md) su drone, mesh Zigbee e compressione)
 - [ ] Campagna di raccolta in campo (primavera 2027)
 
 ---
